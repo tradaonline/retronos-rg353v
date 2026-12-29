@@ -48,6 +48,7 @@ device_log() { :; }        # once this boot's log is open
 device_boot_mount() { return 1; }  # the boot partition readable at BOOT_DIR
 device_boot_unmount() { :; }       # and let go of again
 device_resident() { :; }   # just before Diatom starts
+device_hdmi_sync() { :; }  # HDMI audio/backlight sync before Diatom/launcher starts
 device_radios() { :; }     # in the background, once Diatom has started
 BACKLIGHT=
 WIFI_DOWN="it did not come up"
@@ -728,6 +729,7 @@ now_s() {
 	NOW=${up%%.*}
 }
 
+device_hdmi_sync
 device_resident
 start_resident
 [ -e /tmp/zyperos_poweroff ] && rm -f /tmp/zyperos_poweroff
@@ -881,6 +883,24 @@ while : ; do
 	# afresh, at once, as a start from off is
 	if [ -f /tmp/zyperos_restart ]; then
 		rm -f /tmp/zyperos_restart
+		FAILS=0
+		start_resident
+		continue
+	fi
+	# HDMI hotplug switch: stop Diatom so it rebinds to the new DRM output
+	# and ALSA PCM, sync HDMI audio/backlight, and restart the launcher
+	if [ -f /tmp/zyperos_hdmi_switch ]; then
+		rm -f /tmp/zyperos_hdmi_switch
+		if diatom_running && read pid < /tmp/diatom.pid; then
+			kill "$pid" 2> /dev/null
+			i=0
+			while [ $i -lt 30 ] && diatom_running; do
+				sleep 0.1
+				i=$((i + 1))
+			done
+			diatom_running && kill -9 "$pid" 2> /dev/null
+		fi
+		device_hdmi_sync
 		FAILS=0
 		start_resident
 		continue

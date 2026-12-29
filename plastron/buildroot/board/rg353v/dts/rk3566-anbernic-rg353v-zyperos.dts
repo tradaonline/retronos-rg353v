@@ -16,9 +16,9 @@
  *   (clean poweroff), linear 0..255 PWM4 backlight, TF2 card-detect-delay,
  *   SDIO Wi-Fi host-wake IRQ + no-sd/no-mmc, UART1 Bluetooth DMA, faster
  *   SDR104 90-phase tuning, and DesignWare hardware watchdog (&wdt).
- * - Disables HDMI video & audio so the built-in 640x480 DSI panel is always
- *   DRM connector 0 and rk817_int is always ALSA card 0 (hw:0).
- */
+ * - Enables HDMI video & audio (vp0 -> HDMI-A-1, i2s0 -> HDMI) alongside
+ *   the built-in 640x480 DSI panel (vp1 -> DSI-1). ALSA uses card names
+ *   (rk817int / HDMI) so probe order never breaks built-in audio. */
 #include "rk3566-anbernic-rg353v.dts"
 
 / {
@@ -333,13 +333,4 @@
 /* DesignWare hardware watchdog for hwdog */
 &wdt {
 	status = "okay";
-};
-
-/* Keep built-in DSI panel as sole DRM display and rk817_int as ALSA card 0 */
-&hdmi {
-	status = "disabled";
-};
-
-&hdmi_sound {
-	status = "disabled";
 };

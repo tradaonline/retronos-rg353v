@@ -5,10 +5,11 @@
 # and PortMaster + PICO-8.
 
 export USERDATA_PATH=$SDCARD/.userdata/rg353v
-# Allow dynamic Bluetooth A2DP PCM definitions without restarting Diatom/MP4.
-# Create an empty file if absent so ALSA does not log "Cannot access file" on every open.
+# Allow dynamic Bluetooth A2DP & HDMI PCM overrides without restarting Diatom/MP4.
+# Create empty files if absent so ALSA does not log "Cannot access file" on every open.
 [ -f "$USERDATA_PATH/.asoundrc" ] || { mkdir -p "$USERDATA_PATH" && : > "$USERDATA_PATH/.asoundrc"; } 2>/dev/null || true
-export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$USERDATA_PATH/.asoundrc
+[ -f /run/zyperos-hdmi.asoundrc ] || : > /run/zyperos-hdmi.asoundrc 2>/dev/null || true
+export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:/run/zyperos-hdmi.asoundrc:$USERDATA_PATH/.asoundrc
 
 HAS_PORTS=1
 HAS_PORTMASTER=1
@@ -54,6 +55,22 @@ radios_after_splash() {
 	done
 	[ "$WIFI" = 1 ] && wifi_on &
 	[ "$BLUETOOTH" = 1 ] && bt_on &
+}
+
+device_hdmi_sync() {
+	local hdmi=0 s
+	for s in /sys/class/drm/card0-HDMI-*/status; do
+		[ -r "$s" ] && [ "$(cat "$s" 2>/dev/null)" = "connected" ] && hdmi=1 && break
+	done
+	if [ "$hdmi" = 1 ]; then
+		printf 'pcm.!default {\n\ttype plug\n\tslave.pcm "hdmimixed"\n}\n' > /run/zyperos-hdmi.asoundrc 2>/dev/null || true
+		EQ_SLAVE=hdmimixed
+		[ -w /sys/class/backlight/backlight/bl_power ] && echo 4 > /sys/class/backlight/backlight/bl_power 2>/dev/null || true
+	else
+		: > /run/zyperos-hdmi.asoundrc 2>/dev/null || true
+		EQ_SLAVE=mixed
+		[ -w /sys/class/backlight/backlight/bl_power ] && echo 0 > /sys/class/backlight/backlight/bl_power 2>/dev/null || true
+	fi
 }
 
 device_resident() {

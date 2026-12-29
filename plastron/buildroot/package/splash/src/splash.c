@@ -611,6 +611,61 @@ static void slow_tick(uint32_t *pixels, double now, int light, int copying)
 	}
 }
 
+static int pick_connector_and_crtc(int fd, drmModeRes *res,
+                                   drmModeConnector **out_conn,
+                                   drmModeModeInfo *out_mode,
+                                   uint32_t *out_crtc)
+{
+	drmModeConnector *conn = NULL, *first = NULL;
+	for (int i = 0; res && i < res->count_connectors; i++) {
+		drmModeConnector *c = drmModeGetConnector(fd, res->connectors[i]);
+		if (!c || c->connection != DRM_MODE_CONNECTED || !c->count_modes) {
+			if (c) drmModeFreeConnector(c);
+			continue;
+		}
+		if (c->connector_type == DRM_MODE_CONNECTOR_DSI) {
+			conn = c;
+			break;
+		}
+		if (!first) first = c;
+		else drmModeFreeConnector(c);
+	}
+	if (conn && first) drmModeFreeConnector(first);
+	else if (!conn) conn = first;
+	if (!conn || !res || !res->count_crtcs) {
+		if (conn) drmModeFreeConnector(conn);
+		return -1;
+	}
+	drmModeModeInfo mode = conn->modes[0];
+	for (int i = 0; i < conn->count_modes; i++) {
+		if (conn->modes[i].type & DRM_MODE_TYPE_PREFERRED) {
+			mode = conn->modes[i];
+			break;
+		}
+	}
+	uint32_t crtc = 0;
+	uint32_t enc_id = conn->encoder_id ? conn->encoder_id : (conn->count_encoders ? conn->encoders[0] : 0);
+	drmModeEncoder *enc = enc_id ? drmModeGetEncoder(fd, enc_id) : NULL;
+	if (enc) {
+		if (enc->crtc_id) {
+			crtc = enc->crtc_id;
+		} else {
+			for (int i = 0; i < res->count_crtcs; i++) {
+				if (enc->possible_crtcs & (1u << i)) {
+					crtc = res->crtcs[i];
+					break;
+				}
+			}
+		}
+		drmModeFreeEncoder(enc);
+	}
+	if (!crtc) crtc = res->crtcs[0];
+	*out_conn = conn;
+	*out_mode = mode;
+	*out_crtc = crtc;
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	struct sigaction sa = { .sa_handler = on_stop };
@@ -653,19 +708,12 @@ int main(int argc, char **argv)
 
 	drmModeRes *res = drmModeGetResources(fd);
 	drmModeConnector *conn = NULL;
-	for (int i = 0; res && i < res->count_connectors; i++) {
-		conn = drmModeGetConnector(fd, res->connectors[i]);
-		if (conn && conn->connection == DRM_MODE_CONNECTED && conn->count_modes)
-			break;
-		drmModeFreeConnector(conn);
-		conn = NULL;
-	}
-	if (!conn || !res->count_crtcs) {
+	drmModeModeInfo mode;
+	uint32_t crtc = 0;
+	if (pick_connector_and_crtc(fd, res, &conn, &mode, &crtc) != 0) {
 		fprintf(stderr, "splash: no connected display\n");
 		return 1;
 	}
-	drmModeModeInfo mode = conn->modes[0];
-	uint32_t crtc = res->crtcs[0];
 
 	struct buffer buf[2];
 	uint32_t pitch;
@@ -974,16 +1022,9 @@ static int still(const char *path)
 	out_follow();
 	fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
 	if (fd < 0 || !(res = drmModeGetResources(fd))) return 1;
-	for (int i = 0; i < res->count_connectors; i++) {
-		conn = drmModeGetConnector(fd, res->connectors[i]);
-		if (conn && conn->connection == DRM_MODE_CONNECTED && conn->count_modes)
-			break;
-		drmModeFreeConnector(conn);
-		conn = NULL;
-	}
-	if (!conn || !res->count_crtcs) return 1;
-	drmModeModeInfo mode = conn->modes[0];
-	uint32_t crtc = res->crtcs[0];
+	drmModeModeInfo mode;
+	uint32_t crtc = 0;
+	if (pick_connector_and_crtc(fd, res, &conn, &mode, &crtc) != 0) return 1;
 
 	if (buffer_create(fd, &mode, &b, &pitch, &size)) return 1;
 	if (!(f = fopen(path, "rb"))) return 1;

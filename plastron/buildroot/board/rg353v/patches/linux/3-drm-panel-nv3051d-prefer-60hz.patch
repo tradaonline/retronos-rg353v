@@ -1,0 +1,63 @@
+From: Retronos <ntuananh.vn@gmail.com>
+Subject: [PATCH] drm/panel: nv3051d: prefer 60 Hz mode on RGxx3 panels
+
+Mainline panel-newvision-nv3051d lists 120 Hz first and leaves
+DRM_MODE_TYPE_PREFERRED unset when multiple modes exist. Emulators on
+RG353V refresh at 60 Hz (or 59.73/60.10 Hz), so running the panel at
+120 Hz disables Diatom's dynamic rate control VSync lock and doubles
+DSI/VOP2 scanout power. Place 60 Hz first and mark it preferred while
+keeping 100 Hz and 120 Hz available.
+---
+ drivers/gpu/drm/panel/panel-newvision-nv3051d.c | 26 ++++++++++++-------------
+ 1 file changed, 13 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-newvision-nv3051d.c b/drivers/gpu/drm/panel/panel-newvision-nv3051d.c
+--- a/drivers/gpu/drm/panel/panel-newvision-nv3051d.c
++++ b/drivers/gpu/drm/panel/panel-newvision-nv3051d.c
+@@ -335,7 +335,7 @@
+ 		drm_mode_set_name(mode);
+ 
+ 		mode->type = DRM_MODE_TYPE_DRIVER;
+-		if (panel_info->num_modes == 1)
++		if (i == 0)
+ 			mode->type |= DRM_MODE_TYPE_PREFERRED;
+ 
+ 		drm_mode_probed_add(connector, mode);
+@@ -433,18 +433,6 @@
+ }
+ 
+ static const struct drm_display_mode nv3051d_rgxx3_modes[] = {
+-	{ /* 120hz */
+-		.hdisplay	= 640,
+-		.hsync_start	= 640 + 40,
+-		.hsync_end	= 640 + 40 + 2,
+-		.htotal		= 640 + 40 + 2 + 80,
+-		.vdisplay	= 480,
+-		.vsync_start	= 480 + 18,
+-		.vsync_end	= 480 + 18 + 2,
+-		.vtotal		= 480 + 18 + 2 + 28,
+-		.clock		= 48300,
+-		.flags		= DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
+-	},
+ 	{ /* 100hz */
+ 		.hdisplay       = 640,
+ 		.hsync_start    = 640 + 40,
+@@ -469,6 +457,18 @@
+ 		.clock		= 24150,
+ 		.flags		= DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
+ 	},
++	{ /* 120hz */
++		.hdisplay	= 640,
++		.hsync_start	= 640 + 40,
++		.hsync_end	= 640 + 40 + 2,
++		.htotal		= 640 + 40 + 2 + 80,
++		.vdisplay	= 480,
++		.vsync_start	= 480 + 18,
++		.vsync_end	= 480 + 18 + 2,
++		.vtotal		= 480 + 18 + 2 + 28,
++		.clock		= 48300,
++		.flags		= DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
++	},
+ };
+ 
+ static const struct drm_display_mode nv3051d_rk2023_modes[] = {

@@ -15,4 +15,14 @@
 #define HP_ATT_TOP         11
 #define HP_ATT_BOTTOM      188
 
+/* RK3566 clocks, thermal sensor, and HDMI output */
+#define RK_HUD_ZONE_A      "cpu-thermal"
+#define RK_CPU_MED_KHZ     "1416000"
+#define RK_CPU_LIGHT_KHZ   "1104000"
+#define RK_GPU_DEVFREQ     "/sys/class/devfreq/fde60000.gpu"
+#define RK_GPU_MED_HZ      "400000000"
+#define RK_GPU_LIGHT_HZ    "200000000"
+#define RK_GPU_FLOOR_TOP   "800000000"
+#define RK_HDMI            1
+
 #include "pixel2.c"

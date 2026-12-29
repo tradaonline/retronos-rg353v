@@ -139,6 +139,10 @@ static struct gbm_device  *g_gbm;
 static struct gbm_surface *g_gbm_surface;
 static struct gbm_bo      *g_shown_bo;      /* on glass, released after the next flip */
 static uint32_t            g_crtc_id, g_connector_id;
+#if defined(RK_HDMI) && RK_HDMI
+static uint32_t            g_blank_crtc_id; /* built-in DSI CRTC to keep dark on HDMI */
+static bool                g_hdmi_on;
+#endif
 static int                 g_crtc_pipe;     /* index in the resources, for vblank waits */
 static drmModeModeInfo     g_mode;
 static bool                g_crtc_lit;      /* something already scans out on the CRTC */
@@ -739,6 +743,10 @@ static bool take_display(void)
 	g_have_master = true;
 #ifdef RK_TG5050_POWER
 	tg5050_power_apply();
+#endif
+#if defined(RK_HDMI) && RK_HDMI
+	if (g_hdmi_on && g_blank_crtc_id)
+		drmModeSetCrtc(g_drm_fd, g_blank_crtc_id, 0, 0, 0, NULL, 0, NULL);
 #endif
 	crtc = drmModeGetCrtc(g_drm_fd, g_crtc_id);
 	g_crtc_lit = crtc && crtc->mode_valid && crtc->buffer_id;
@@ -1755,8 +1763,11 @@ bool diatom_port_level_plugged(void)
 
 int diatom_port_level_boost_cells(void) { return RK_BOOST_VOL_CELLS; }
 
-/* On-Screen Stats' host side (port/hud_host.h), on the Pixel 2's sensors */
-#define HUD_ZONE_A       "soc-thermal"
+/* On-Screen Stats' host side (port/hud_host.h), on the board's sensors */
+#ifndef RK_HUD_ZONE_A
+#define RK_HUD_ZONE_A    "soc-thermal"
+#endif
+#define HUD_ZONE_A       RK_HUD_ZONE_A
 #define HUD_ZONE_B       "gpu-thermal"
 #define HUD_BATTERY_FILE "/sys/class/power_supply/battery/capacity"
 #include "hud_host.h"
@@ -1871,18 +1882,37 @@ static void tg5050_power_notify(const char *word) { (void)word; }
  * ceiling. The DDR runs under the performance governor (plastron's
  * S01governor), so its ceiling is its rate. And the GPU's floor at its top
  * step, 520 MHz, while a core draws with it (see diatom_port.h). */
+#ifndef RK_CPU_MED_KHZ
+#define RK_CPU_MED_KHZ   "1008000"
+#endif
+#ifndef RK_CPU_LIGHT_KHZ
+#define RK_CPU_LIGHT_KHZ "816000"
+#endif
+#ifndef RK_GPU_DEVFREQ
+#define RK_GPU_DEVFREQ   "/sys/class/devfreq/ff400000.gpu"
+#endif
+#ifndef RK_GPU_MED_HZ
+#define RK_GPU_MED_HZ    "300000000"
+#endif
+#ifndef RK_GPU_LIGHT_HZ
+#define RK_GPU_LIGHT_HZ  "200000000"
+#endif
+#ifndef RK_GPU_FLOOR_TOP
+#define RK_GPU_FLOOR_TOP "520000000"
+#endif
+
 static const diatom_power_profile PX2_POWER = {
 	.clock = {
-		{ DIATOM_CPUFREQ "scaling_max_freq", { NULL, "1008000", "816000" },
+		{ DIATOM_CPUFREQ "scaling_max_freq", { NULL, RK_CPU_MED_KHZ, RK_CPU_LIGHT_KHZ },
 		  DIATOM_CPUFREQ "cpuinfo_max_freq" },
 #if RK_DMC
 		{ "/sys/class/devfreq/dmc/max_freq", { "0", "0", "328000000" }, NULL },
 #endif
-		{ "/sys/class/devfreq/ff400000.gpu/max_freq", { "0", "300000000", "200000000" }, NULL },
+		{ RK_GPU_DEVFREQ "/max_freq", { "0", RK_GPU_MED_HZ, RK_GPU_LIGHT_HZ }, NULL },
 	},
 	.n = 2 + RK_DMC,
-	.gpu_floor = "/sys/class/devfreq/ff400000.gpu/min_freq",
-	.gpu_floor_top = "520000000",
+	.gpu_floor = RK_GPU_DEVFREQ "/min_freq",
+	.gpu_floor_top = RK_GPU_FLOOR_TOP,
 };
 
 /* The same with the DDR at its full rate at every level, for a card with the
@@ -1896,16 +1926,16 @@ static const diatom_power_profile PX2_POWER = {
 #define PX2_STEADY_MEMORY_BOOT "/run/zyperos-steady-memory"
 static const diatom_power_profile PX2_POWER_STEADY = {
 	.clock = {
-		{ DIATOM_CPUFREQ "scaling_max_freq", { NULL, "1008000", "816000" },
+		{ DIATOM_CPUFREQ "scaling_max_freq", { NULL, RK_CPU_MED_KHZ, RK_CPU_LIGHT_KHZ },
 		  DIATOM_CPUFREQ "cpuinfo_max_freq" },
 #if RK_DMC
 		{ "/sys/class/devfreq/dmc/max_freq", { "0", "0", "0" }, NULL },
 #endif
-		{ "/sys/class/devfreq/ff400000.gpu/max_freq", { "0", "300000000", "200000000" }, NULL },
+		{ RK_GPU_DEVFREQ "/max_freq", { "0", RK_GPU_MED_HZ, RK_GPU_LIGHT_HZ }, NULL },
 	},
 	.n = 2 + RK_DMC,
-	.gpu_floor = "/sys/class/devfreq/ff400000.gpu/min_freq",
-	.gpu_floor_top = "520000000",
+	.gpu_floor = RK_GPU_DEVFREQ "/min_freq",
+	.gpu_floor_top = RK_GPU_FLOOR_TOP,
 };
 
 void diatom_port_fast_clock(bool cpu, bool gpu)
@@ -1956,15 +1986,76 @@ static bool kms_find(void)
 	int i;
 
 	if (!res) return false;
+#if defined(RK_HDMI) && RK_HDMI
+	drmModeConnector *dsi_conn = NULL;
+	g_blank_crtc_id = 0;
+	g_hdmi_on = false;
+	for (i = 0; i < res->count_connectors; i++) {
+		drmModeConnector *c = drmModeGetConnector(g_drm_fd, res->connectors[i]);
+		if (!c || c->connection != DRM_MODE_CONNECTED || c->count_modes <= 0) {
+			if (c) drmModeFreeConnector(c);
+			continue;
+		}
+		if (c->connector_type == DRM_MODE_CONNECTOR_HDMIA ||
+		    c->connector_type == DRM_MODE_CONNECTOR_HDMIB) {
+			if (!conn) { conn = c; g_hdmi_on = true; }
+			else drmModeFreeConnector(c);
+		} else if (!dsi_conn) {
+			dsi_conn = c;
+		} else {
+			drmModeFreeConnector(c);
+		}
+	}
+	if (conn && dsi_conn) {
+		drmModeEncoder *de = dsi_conn->encoder_id ? drmModeGetEncoder(g_drm_fd, dsi_conn->encoder_id) : NULL;
+		if (de && de->crtc_id) g_blank_crtc_id = de->crtc_id;
+		if (de) drmModeFreeEncoder(de);
+		drmModeFreeConnector(dsi_conn);
+	} else if (!conn) {
+		conn = dsi_conn;
+	}
+#else
 	for (i = 0; i < res->count_connectors && !conn; i++) {
 		drmModeConnector *c = drmModeGetConnector(g_drm_fd, res->connectors[i]);
 		if (c && c->connection == DRM_MODE_CONNECTED && c->count_modes > 0) conn = c;
 		else drmModeFreeConnector(c);
 	}
+#endif
 	if (!conn) { drmModeFreeResources(res); return false; }
 
 	g_connector_id = conn->connector_id;
 	g_mode = conn->modes[0];
+#if defined(RK_HDMI) && RK_HDMI
+	if (g_hdmi_on) {
+		bool found = false;
+		int best_area = 0;
+		for (i = 0; i < conn->count_modes; i++) {
+			const drmModeModeInfo *m = &conn->modes[i];
+			if (m->hdisplay == 1280 && m->vdisplay == 720 &&
+			    m->vrefresh >= 59 && m->vrefresh <= 61) {
+				g_mode = *m;
+				found = true;
+				break;
+			}
+		}
+		if (!found) {
+			for (i = 0; i < conn->count_modes; i++) {
+				const drmModeModeInfo *m = &conn->modes[i];
+				int area = (int)m->hdisplay * (int)m->vdisplay;
+				if (m->hdisplay <= 1920 && m->vdisplay <= 1080 &&
+				    m->vrefresh >= 59 && m->vrefresh <= 61 && area > best_area) {
+					g_mode = *m;
+					best_area = area;
+					found = true;
+				}
+			}
+		}
+		if (!found) {
+			for (i = 0; i < conn->count_modes; i++)
+				if (conn->modes[i].type & DRM_MODE_TYPE_PREFERRED) { g_mode = conn->modes[i]; break; }
+		}
+	} else
+#endif
 	for (i = 0; i < conn->count_modes; i++)
 		if (conn->modes[i].type & DRM_MODE_TYPE_PREFERRED) { g_mode = conn->modes[i]; break; }
 

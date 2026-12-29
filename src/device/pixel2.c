@@ -36,6 +36,11 @@
 #include "spawn.h"
 #include "thermal.h"
 #include "wdog.h"
+#if defined(RK_HDMI) && RK_HDMI
+#include "rk_hdmi.h"
+static bool hdmi_active;
+static rk_hdmi_mon hdmi_mon = RK_HDMI_MON_INIT;
+#endif
 #if defined(RK_FN_SWITCH) && RK_FN_SWITCH
 #include "i18n.h"
 #include "pcm_share.h"
@@ -763,18 +768,82 @@ bool plat_video_init(void)
 		fprintf(stderr, "video init: %s\n", SDL_GetError());
 		return false;
 	}
-	if (SDL_GetDesktopDisplayMode(0, &mode) != 0) {
-		fprintf(stderr, "display mode: %s\n", SDL_GetError());
-		return false;
-	}
-	panel_w = mode.w;
-	panel_h = mode.h;
-	panel_turn = panel_h > panel_w ? -90 : 0;
-	win = SDL_CreateWindow("ZyperOS", 0, 0, panel_w, panel_h,
-	                       SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_SHOWN);
-	if (!win) {
-		fprintf(stderr, "window: %s\n", SDL_GetError());
-		return false;
+#if defined(RK_HDMI) && RK_HDMI
+	hdmi_active = rk_hdmi_connected();
+	if (hdmi_active) {
+		int ndisp = SDL_GetNumVideoDisplays();
+		int disp_idx = 0;
+		SDL_DisplayMode chosen;
+		bool found = false;
+		int best_area = 0;
+		const int own_w = plat_profile()->screen.panel_w;
+		const int own_h = plat_profile()->screen.panel_h;
+
+		for (int i = 0; i < ndisp; i++) {
+			SDL_DisplayMode dm;
+			if (SDL_GetDesktopDisplayMode(i, &dm) == 0 && (dm.w != own_w || dm.h != own_h)) {
+				disp_idx = i;
+				break;
+			}
+		}
+		if (SDL_GetDesktopDisplayMode(disp_idx, &chosen) != 0) {
+			fprintf(stderr, "display mode: %s\n", SDL_GetError());
+			return false;
+		}
+		int nmodes = SDL_GetNumDisplayModes(disp_idx);
+		for (int i = 0; i < nmodes; i++) {
+			SDL_DisplayMode m;
+			if (SDL_GetDisplayMode(disp_idx, i, &m) != 0) continue;
+			if (m.w == 1280 && m.h == 720 && m.refresh_rate >= 59 && m.refresh_rate <= 61) {
+				chosen = m;
+				found = true;
+				break;
+			}
+		}
+		if (!found) {
+			for (int i = 0; i < nmodes; i++) {
+				SDL_DisplayMode m;
+				if (SDL_GetDisplayMode(disp_idx, i, &m) != 0) continue;
+				int area = m.w * m.h;
+				if (m.w <= 1920 && m.h <= 1080 &&
+				    m.refresh_rate >= 59 && m.refresh_rate <= 61 && area > best_area) {
+					chosen = m;
+					best_area = area;
+					found = true;
+				}
+			}
+		}
+		panel_w = chosen.w;
+		panel_h = chosen.h;
+		panel_turn = 0;
+		win = SDL_CreateWindow("ZyperOS",
+		                       SDL_WINDOWPOS_UNDEFINED_DISPLAY(disp_idx),
+		                       SDL_WINDOWPOS_UNDEFINED_DISPLAY(disp_idx),
+		                       panel_w, panel_h,
+		                       SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_SHOWN);
+		if (!win) {
+			fprintf(stderr, "window: %s\n", SDL_GetError());
+			return false;
+		}
+		SDL_SetWindowDisplayMode(win, &chosen);
+		fprintf(stderr, "hdmi: output on display %d (%dx%d@%dHz)\n",
+		        disp_idx, panel_w, panel_h, chosen.refresh_rate);
+	} else
+#endif
+	{
+		if (SDL_GetDesktopDisplayMode(0, &mode) != 0) {
+			fprintf(stderr, "display mode: %s\n", SDL_GetError());
+			return false;
+		}
+		panel_w = mode.w;
+		panel_h = mode.h;
+		panel_turn = panel_h > panel_w ? -90 : 0;
+		win = SDL_CreateWindow("ZyperOS", 0, 0, panel_w, panel_h,
+		                       SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_SHOWN);
+		if (!win) {
+			fprintf(stderr, "window: %s\n", SDL_GetError());
+			return false;
+		}
 	}
 	/* KMS draws a pointer unless told not to. */
 	SDL_ShowCursor(SDL_DISABLE);
@@ -1031,7 +1100,12 @@ void plat_input_settle(in_state *st)
 }
 
 /* The descriptors stay open: they are display-independent. */
-void plat_input_quit(void) { }
+void plat_input_quit(void)
+{
+#if defined(RK_HDMI) && RK_HDMI
+	rk_hdmi_close(&hdmi_mon);
+#endif
+}
 
 /* No hold: portkeys empties the stopped port's input queues after the menu
  * over it, this kernel having pidfds (tools/portkeys.c, port_input_flush) */
@@ -1157,12 +1231,16 @@ static void poll_fd(int fd, in_state *st)
 
 void plat_input_wait(unsigned ms)
 {
-	struct pollfd p[3];
+	struct pollfd p[4];
 	nfds_t n = 0;
 
 	if (fd_pad >= 0)   p[n++] = (struct pollfd){ .fd = fd_pad,   .events = POLLIN };
 	if (fd_keys >= 0)  p[n++] = (struct pollfd){ .fd = fd_keys,  .events = POLLIN };
 	if (fd_power >= 0) p[n++] = (struct pollfd){ .fd = fd_power, .events = POLLIN };
+#if defined(RK_HDMI) && RK_HDMI
+	if (rk_hdmi_nl_fd(&hdmi_mon) >= 0)
+		p[n++] = (struct pollfd){ .fd = rk_hdmi_nl_fd(&hdmi_mon), .events = POLLIN };
+#endif
 	/* POWER held in Hold mode: woken for the pill's next segment and the
 	 * hold's end, which no event marks; and the work behind every screen
 	 * (the downloads' lanes, plat_on_input_wait) has its step */
@@ -1194,6 +1272,18 @@ void plat_input_poll(in_state *st)
 	poll_fd(fd_pad, st);
 	poll_fd(fd_keys, st);
 	poll_fd(fd_power, st);
+#if defined(RK_HDMI) && RK_HDMI
+	{
+		int hdmi_now = rk_hdmi_poll(&hdmi_mon);
+		if (hdmi_now >= 0 && (hdmi_now != 0) != hdmi_active) {
+			int fd = open("/tmp/zyperos_hdmi_switch", O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+			if (fd >= 0) close(fd);
+			fprintf(stderr, "hdmi: state changed (%d -> %d); restarting display\n",
+			        hdmi_active ? 1 : 0, hdmi_now ? 1 : 0);
+			st->quit_requested = true;
+		}
+	}
+#endif
 	plat_power_poll(st);
 	plat_menu_after(st);
 }
@@ -1480,6 +1570,9 @@ static void display_gamma(const char *when)
 {
 	int raw, n;
 
+#if defined(RK_HDMI) && RK_HDMI
+	if (hdmi_active) return;
+#endif
 	if (drm_fd < 0 || !display_held || (raw = backlight_level_now()) < 0) return;
 	n = panelgamma_apply_color(drm_fd, raw, &screen_color);
 	if (n > 0)
@@ -1657,6 +1750,9 @@ bool plat_night_tick(void)
 static void apply_brightness(int b)
 {
 	cur_bright = b;
+#if defined(RK_HDMI) && RK_HDMI
+	if (hdmi_active) return;
+#endif
 	backlight_level(bright_ladder[b]);
 	display_gamma("a brightness step");
 }
@@ -1790,6 +1886,15 @@ void plat_backlight(bool on, const char *why)
 {
 	bool lit;
 
+#if defined(RK_HDMI) && RK_HDMI
+	if (hdmi_active) {
+		pthread_mutex_lock(&backlight_mx);
+		px2bl_write(backlight.power, 4);
+		backlight.lit = 0;
+		pthread_mutex_unlock(&backlight_mx);
+		return;
+	}
+#endif
 	pthread_mutex_lock(&backlight_mx);
 	lit = backlight.lit != 0;
 	pthread_mutex_unlock(&backlight_mx);
