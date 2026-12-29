@@ -46,6 +46,7 @@ static int write_mk(const char *dir, const dev_build *b)
 	fprintf(f, "\n");
 	if (b->sticks) fprintf(f, "ZYDEV_STICKS = %s\n", b->sticks);
 	if (b->shaderdemo) fprintf(f, "ZYDEV_SHADERDEMO = %s\n", b->shaderdemo);
+	if (b->mdns_host) fprintf(f, "ZYDEV_MDNS_HOST = %s\n", b->mdns_host);
 	return fclose(f) != 0;
 }
 

@@ -1,0 +1,3 @@
+# Anbernic RG353V status LED (PWM0 red_led -> /sys/class/leds/red:status)
+MODE=/mnt/SDCARD/.userdata/rg353v/side-lights
+ONE_LIGHT=/sys/class/leds/red:status/brightness

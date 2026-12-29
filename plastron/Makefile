@@ -50,7 +50,7 @@ STAMP += -e PLASTRON_CLEAN=$(CLEAN) -e PLASTRON_DEV=$(filter 0 1,$(DEV))
 # on, and the build goes on with nothing waiting for it
 DOCKER_RUN := docker run --rm -t --init $(STAMP) -v $(CURDIR):/src:ro $(SOURCES) -v $(VOLUME):/work $(IMAGE)
 
-.PHONY: gauge-check charge-limit-check start-soc-check push all builder volume cores image base qemu sdk brick brick-fetch brick-inputs brick-kernel smartpro smartpro-kernel tg5050-base tg5050-ui tg5050-kernel tg5050-image tg5050-release tg5050-ota brick-bootloader smartpro-bootloader brick-probe r36s r36s-kernel bootloader shell linux-rebuild copy-out clean-output release release-pixel2 release-brick release-qemu third-party
+.PHONY: gauge-check charge-limit-check start-soc-check push all builder volume cores image base qemu sdk brick brick-fetch brick-inputs brick-kernel smartpro smartpro-kernel tg5050-base tg5050-ui tg5050-kernel tg5050-image tg5050-release tg5050-ota brick-bootloader smartpro-bootloader brick-probe r36s r36s-kernel rg353v rg353v-release bootloader shell linux-rebuild copy-out clean-output release release-pixel2 release-brick release-qemu third-party
 
 all: image
 
@@ -219,6 +219,16 @@ r36s: builder volume cores
 	docker run --rm -t --cpuset-cpus=$(R36S_CPUS) $(STAMP) -v $(CURDIR):/src:ro $(SOURCES) \
 		-v $(VOLUME):/work $(IMAGE) env FLAVOR=r36s sh /src/scripts/build.sh $(R36S_TARGET)
 	$(if $(R36S_TARGET),,$(MAKE) copy-out OUTPUT=output-r36s CARD=r36s-sdcard.img)
+
+# Retronos on Anbernic RG353V (RK3566, Mali-G52 EE Panfrost, dual microSD TF1+TF2)
+rg353v: builder volume cores
+	$(DOCKER_RUN) env FLAVOR=rg353v sh /src/scripts/build.sh $(RG353V_TARGET)
+	$(if $(RG353V_TARGET),,$(MAKE) copy-out OUTPUT=output-rg353v CARD=rg353v-sdcard.img)
+
+rg353v-release: builder volume cores
+	$(DOCKER_RUN) env FLAVOR=rg353v PLASTRON_RELEASE=1 PLASTRON_OUTPUT=/work/release-output-rg353v \
+		PLASTRON_QUICK=$(QUICK) sh /src/scripts/build.sh $(RG353V_TARGET)
+	$(if $(RG353V_TARGET),,$(MAKE) copy-out OUTPUT=release-output-rg353v CARD=rg353v-sdcard.img)
 
 # The R36S's kernel and device tree (docs/devices/r36s.md), a start: the
 # Pixel 2's kernel and config with board/r36s's fragment, ROCKNIX's R36S

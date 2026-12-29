@@ -298,7 +298,7 @@ static void read_all(unsigned now)
 	if (g_nw.gadget[0] && g_nw.computer) ROW("Gadget State", "%s", g_nw.gadget);
 	ROW("Cable Address", "%s", g_nw.cable[0] ? g_nw.cable : "Not Connected");
 	if (g_nw.peer[0]) ROW("Computer", "%s", g_nw.peer);
-	ROW("zyperos.local", "%s", mdns_ready() ? (mdns_name()[0] ? mdns_name() : "Answers") : "Not Answering");
+	ROW(MDNS_DOMAIN, "%s", mdns_ready() ? (mdns_name()[0] ? mdns_name() : "Answers") : "Not Answering");
 	ROW("SSH", "%s", sshlink_on() ? "Listening" : "Off");
 	if (sshlink_on()) ROW("SSH Sessions", "%d", sshlink_sessions());
 	ROW("Gateway", "%s", g_nw.gw[0] ? g_nw.gw : "None");

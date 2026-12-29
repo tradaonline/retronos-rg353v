@@ -63,6 +63,8 @@ CFLAGS += -Isrc
 # names its card folder (.userdata/<id>), for a platform layer two devices
 # share (tools/devices-check.c holds each profile's folder to its id)
 CFLAGS += -DZYPEROS_PROFILE=device_profile_$(DEVICE) -DZYPEROS_DEVICE_ID='"$(DEVICE)"'
+MDNS_CFLAGS := $(if $(ZYDEV_MDNS_HOST),-DMDNS_BASE='"$(ZYDEV_MDNS_HOST)"')
+CFLAGS += $(MDNS_CFLAGS)
 # A test kit's build (src/kit.h; docs/building.md, "Test kits"): a VERSION
 # with "-kit" in it (tools/release.sh --kit, such as 1.0.7-kit.1) defines
 # ZYPEROS_KIT_BUILD and links the device's kit file, src/device/<id>_kit.c,
@@ -158,10 +160,10 @@ $(BUILD)/mp4d: $(MP4D_SRC) $(wildcard src/mp4d/*.h) src/mp4frame.h src/monoclock
 # again, and zlib for the frames.
 P2D_SRC := $(wildcard src/p2d/*.c) src/httpd.c src/captive.c
 $(BUILD)/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/httpd.h src/captive.h src/p2share.h \
-              src/monoclock.h src/xfer.h
+              src/monoclock.h src/xfer.h src/mdns.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -std=gnu11 \
-	      -D_GNU_SOURCE -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz
+	      -D_GNU_SOURCE $(MDNS_CFLAGS) -I$(SYSROOT)/usr/include $(LDFLAGS) -o $@ $(P2D_SRC) -lz
 
 # Registers a do-nothing media player with BlueZ so a headset's absolute
 # volume is not dropped, and hands a headset's keys to MP4; see the file.
@@ -217,7 +219,7 @@ $(BUILD)/portkeys: $(PORTKEYS_SRC) tools/pkkeys.h src/keyrepeat.h tools/pkset.h 
                    src/fileio.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -Isrc -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include \
-	      -D_GNU_SOURCE -DZYPEROS_PROFILE=device_profile_$(DEVICE) $(LDFLAGS) -o $@ $(PORTKEYS_SRC) -lsqlite3 -lz -lasound -lpthread -lm
+	      -D_GNU_SOURCE -DZYPEROS_PROFILE=device_profile_$(DEVICE) $(MDNS_CFLAGS) $(LDFLAGS) -o $@ $(PORTKEYS_SRC) -lsqlite3 -lz -lasound -lpthread -lm
 
 # Your PICO-8's Shader and Border (src/p8fx.h, DESIGN.md 11.55): a library
 # pico8_64 loads before the system's SDL2 (LD_PRELOAD, sd/zyperos/PICO-8.sh),

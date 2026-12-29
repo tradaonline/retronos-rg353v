@@ -1,0 +1,212 @@
+#!/bin/sh
+# Anbernic RG353V data partition init script (TF2 priority + TF1 p3 fallback).
+#
+# Dual-SD slot behavior:
+#   - TF1 (boot card, &sdmmc0) is /dev/mmcblk0 (p1 boot, p2 root A, p3 fallback data, p4 root B).
+#   - TF2 (secondary slot, &sdmmc1) is /dev/mmcblk1.
+#   - When a formatted TF2 card is present (partition 1 /dev/mmcblk1p1, or a
+#     superfloppy filesystem directly on /dev/mmcblk1), /mnt/SDCARD mounts TF2
+#     (supporting both exFAT and FAT32 cards out of the box!).
+#   - When TF2 is absent, /mnt/SDCARD falls back to TF1's partition 3
+#     (/dev/mmcblk0p3), auto-creating and formatting it as exFAT on first boot.
+#   - Maintains /dev/retronos-data symlink and /run/datapart-dev for usbdrive
+#     and diagnostic logs.
+#   - Also enables a 512 MiB LZ4 ZRAM swap device for extra headroom on heavy
+#     PortMaster / N64 / Dreamcast / PSP workloads.
+
+CARD=/dev/mmcblk0
+TF2=/dev/mmcblk1
+MOUNT=/mnt/SDCARD
+DATA_LABEL=ZYPEROS
+CHECK_CPU_MAX=1416000
+CHECK_LOG=.userdata/rg353v/logs/card-check.txt
+CARDCHECK=/usr/share/splash/cardcheck.sh
+[ -r /etc/default/datapart ] && . /etc/default/datapart
+
+case $CARD in
+*[0-9]) PART=${CARD}p ;;
+*) PART=$CARD ;;
+esac
+TF1_DATA=${PART}3
+DISK=/sys/block/${CARD#/dev/}
+
+hung_panic_off() {
+	[ -w /proc/sys/kernel/hung_task_panic ] && echo 0 > /proc/sys/kernel/hung_task_panic
+}
+
+stage() {
+	echo "$1" 2> /dev/null > ${SPLASH_STAGE:-/tmp/splash-stage}
+	echo "zyboot: stage=$1" 2> /dev/null > ${KMSG:-/dev/kmsg}
+}
+
+setup_zram() {
+	[ -b /dev/zram0 ] || return 0
+	[ -r /sys/block/zram0/disksize ] || return 0
+	[ "$(cat /sys/block/zram0/disksize 2>/dev/null)" = "0" ] || return 0
+	echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null || true
+	echo 536870912 > /sys/block/zram0/disksize 2>/dev/null || return 0
+	mkswap /dev/zram0 >/dev/null 2>&1 || return 0
+	swapon -p 100 /dev/zram0 >/dev/null 2>&1 || return 0
+	echo 100 > /proc/sys/vm/swappiness 2>/dev/null || true
+	echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
+}
+
+detect_fstype() {
+	dev=$1
+	if command -v blkid >/dev/null 2>&1; then
+		blkid -o value -s TYPE "$dev" 2>/dev/null | head -n 1
+		return
+	fi
+	# Probe exFAT vs FAT magic directly from boot sector if blkid is absent
+	oem=$(dd if="$dev" bs=1 skip=3 count=8 2>/dev/null | tr -d '\0')
+	case "$oem" in
+	EXFAT*) echo exfat; return ;;
+	esac
+	fat32=$(dd if="$dev" bs=1 skip=82 count=5 2>/dev/null | tr -d '\0')
+	case "$fat32" in
+	FAT32*) echo vfat; return ;;
+	esac
+	fat16=$(dd if="$dev" bs=1 skip=54 count=3 2>/dev/null | tr -d '\0')
+	case "$fat16" in
+	FAT*) echo vfat; return ;;
+	esac
+	echo ""
+}
+
+pick_tf2() {
+	# TF2 card-detect delay is 800 ms in DTS; wait briefly if host sees a card
+	# probing, without delaying boots when TF2 slot is empty.
+	if [ -b "${TF2}p1" ]; then
+		ft=$(detect_fstype "${TF2}p1")
+		if [ "$ft" = exfat ] || [ "$ft" = vfat ]; then
+			DATA=${TF2}p1
+			FSTYPE=$ft
+			return 0
+		fi
+	fi
+	if [ -b "$TF2" ] && [ ! -b "${TF2}p1" ]; then
+		ft=$(detect_fstype "$TF2")
+		if [ "$ft" = exfat ] || [ "$ft" = vfat ]; then
+			DATA=$TF2
+			FSTYPE=$ft
+			return 0
+		fi
+	fi
+	return 1
+}
+
+create_tf1() {
+	hung_panic_off
+	stage C2
+	echo "datapart: first boot, adding $TF1_DATA over the rest of $CARD" > /dev/kmsg
+	start=0
+	for n in 2 4; do
+		p=$DISK/${PART#/dev/}$n
+		[ -f "$p/start" ] || continue
+		end=$(( $(cat "$p/start") + $(cat "$p/size") ))
+		[ "$end" -gt "$start" ] && start=$end
+	done
+	start=$(( (start + 8191) / 8192 * 8192 ))
+	echo "start=$start, type=7" | sfdisk --quiet -N 3 --no-reread "$CARD" || return 1
+	partx --add --nr 3 "$CARD" || return 1
+	mkfs.exfat -c 32K -L "$DATA_LABEL" "$TF1_DATA" > /dev/null || return 1
+	echo "datapart: $TF1_DATA formatted as exFAT, label $DATA_LABEL" > /dev/kmsg
+}
+
+check_and_repair() {
+	dev=$1
+	ft=$2
+	if [ "$ft" = exfat ]; then
+		# Check exFAT VolumeDirty flag (bit 1 of VolumeFlags at offset 106)
+		flags=$(dd if="$dev" bs=1 skip=106 count=1 2>/dev/null | od -An -tu1 | tr -d ' ')
+		[ -n "$flags" ] && [ $((flags & 2)) -eq 0 ] && return 0
+		hung_panic_off
+		stage C3
+		echo "datapart: $dev (exfat) dirty; running fsck.exfat -p" > /dev/kmsg
+		[ -r "$CARDCHECK" ] && . "$CARDCHECK"
+		fsck.exfat -p "$dev" > /tmp/card-check.out 2>&1 || true
+	elif [ "$ft" = vfat ]; then
+		command -v fsck.fat >/dev/null 2>&1 || return 0
+		if fsck.fat -n "$dev" >/dev/null 2>&1; then
+			return 0
+		fi
+		hung_panic_off
+		stage C3
+		echo "datapart: $dev (vfat) dirty; running fsck.fat -a" > /dev/kmsg
+		[ -r "$CARDCHECK" ] && . "$CARDCHECK"
+		fsck.fat -a "$dev" > /tmp/card-check.out 2>&1 || true
+	fi
+}
+
+report() {
+	[ -s /tmp/card-check.out ] || return 0
+	mkdir -p "$MOUNT/${CHECK_LOG%/*}" 2>/dev/null || return 0
+	cp /tmp/card-check.out "$MOUNT/$CHECK_LOG" 2>/dev/null || true
+	rm -f /tmp/card-check.out
+}
+
+start() {
+	setup_zram
+	new=
+	DATA=
+	FSTYPE=
+
+	if pick_tf2; then
+		echo "datapart: using TF2 $DATA ($FSTYPE) for $MOUNT" > /dev/kmsg
+		check_and_repair "$DATA" "$FSTYPE"
+	else
+		DATA=$TF1_DATA
+		FSTYPE=exfat
+		if [ ! -b "$DATA" ]; then
+			create_tf1 || {
+				echo "datapart: couldn't create $DATA" > /dev/kmsg
+				return 1
+			}
+			new=1
+		else
+			ft=$(detect_fstype "$DATA")
+			[ -n "$ft" ] && FSTYPE=$ft
+			check_and_repair "$DATA" "$FSTYPE"
+		fi
+		echo "datapart: using TF1 fallback $DATA ($FSTYPE) for $MOUNT" > /dev/kmsg
+	fi
+
+	mkdir -p "$MOUNT"
+	stage C1
+	if [ "$FSTYPE" = vfat ]; then
+		mount -t vfat -o noatime,utf8,fmask=0000,dmask=0000 "$DATA" "$MOUNT" || return 1
+	else
+		mount -t exfat -o noatime "$DATA" "$MOUNT" || return 1
+	fi
+
+	ln -sf "$DATA" /dev/retronos-data
+	ln -sf "/sys/class/block/${DATA#/dev/}/stat" /run/retronos-data-stat
+	printf '%s %s\n' "$DATA" "$FSTYPE" > /run/datapart-dev
+	report
+
+	mkdir -p "$MOUNT/.plastron/seedrng"
+	seedrng -d "$MOUNT/.plastron/seedrng" > /dev/null 2>&1 &
+	if [ -n "$new" ]; then
+		touch "$MOUNT/.metadata_never_index"
+	fi
+}
+
+stop() {
+	swapoff /dev/zram0 2>/dev/null || true
+	grep -q " $MOUNT " /proc/mounts || return 0
+	seedrng -d "$MOUNT/.plastron/seedrng" > /dev/null 2>&1
+	n=0
+	until umount "$MOUNT" 2>/dev/null; do
+		n=$((n + 1))
+		if [ $n -ge 60 ]; then
+			echo "datapart: $MOUNT still in use after 3 s, left for next boot" > /dev/kmsg
+			return 1
+		fi
+		usleep 50000
+	done
+}
+
+case "$1" in
+start) start ;;
+stop) stop ;;
+esac

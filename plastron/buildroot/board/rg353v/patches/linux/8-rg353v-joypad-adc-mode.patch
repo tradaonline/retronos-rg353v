@@ -1,0 +1,27 @@
+From: retronos
+Subject: [PATCH] input: rocknix-singleadc-joypad: register BTN_MODE capability when adc-mode-key is set
+
+On Anbernic RG353V, the F / MENU button (BTN_MODE, keycode 316) is wired to
+SARADC channel 0 via adc-keys rather than a GPIO pin. Patch 1-mainline-0004
+redirects adc-keys keycode 316 to joypad_input_g (this driver's input_dev),
+but Linux's input core silently drops key events whose code was never declared
+in input->keybit. Declare EV_KEY/BTN_MODE when the device tree sets
+adc-mode-key so redirected F-key events are delivered cleanly on the unified
+gamepad device.
+---
+ drivers/input/joystick/rocknix-singleadc-joypad.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/input/joystick/rocknix-singleadc-joypad.c b/drivers/input/joystick/rocknix-singleadc-joypad.c
+--- a/drivers/input/joystick/rocknix-singleadc-joypad.c
++++ b/drivers/input/joystick/rocknix-singleadc-joypad.c
+@@ -1033,6 +1033,9 @@ static int joypad_input_setup(struct device *dev, struct joypad *joypad)
+ 		input_set_capability(input, gpio->report_type,
+ 				gpio->linux_code);
+ 	}
++	if (device_property_read_bool(dev, "adc-mode-key"))
++		input_set_capability(input, EV_KEY, BTN_MODE);
++
+ 
+ 	if (joypad->auto_repeat)
+ 		__set_bit(EV_REP, input->evbit);

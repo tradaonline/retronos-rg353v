@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "hotspot.h"
+#include "mdns.h"
 #include "p2.h"
 #include "p2share.h"
 #include "webtheme.h"
@@ -658,7 +659,7 @@ const char *p2_join_url(void)
 
 	switch (p2_link_on()) {
 	case P2_HOTSPOT: return "http://" P2_HOTSPOT_ADDR "/play/";
-	case P2_CABLE:   return "http://retronos.local/play/";
+	case P2_CABLE:   return "http://" MDNS_DOMAIN "/play/";
 	case P2_NETWORK:
 		if (g.joining || !g.addr[0]) return "";
 		snprintf(url, sizeof url, "http://%s/play/", g.addr);

@@ -1,0 +1,7 @@
+# Anbernic RG353V data partition defaults (used by /etc/init.d/datapart):
+# TF2 (/dev/mmcblk1) takes priority when a formatted card is inserted;
+# TF1 partition 3 (/dev/mmcblk0p3) is the automatic fallback when TF2 is absent.
+DATA_LABEL=ZYPEROS
+CHECK_CPU_MAX=1416000
+CHECK_LOG=.userdata/rg353v/logs/card-check.txt
+BOOT_LABEL=RG353VBOOT

@@ -1,0 +1,107 @@
+#!/bin/sh
+# Anbernic RG353V Bluetooth control script (RTL8821CS over uart1 serdev + BlueZ + bluealsa).
+# Follows ZyperOS's /etc/init.d/bluetooth contract (src/bt.c).
+RUN=/var/run
+STATE=/tmp/bt-state
+BACKUP=/mnt/SDCARD/.userdata/rg353v/bt-state.tar
+BTPLAYER=/mnt/SDCARD/ZyperOS/btplayer
+
+running() {
+	p=$(cat "$1" 2>/dev/null)
+	[ -n "$p" ] && [ -d "/proc/$p" ]
+}
+
+daemon() {
+	n=$1
+	shift
+	running "$RUN/$n.pid" && return 0
+	"$@" >/dev/null 2>&1 &
+	echo $! > "$RUN/$n.pid"
+}
+
+stopd() {
+	p=$(cat "$RUN/$1.pid" 2>/dev/null)
+	if [ -n "$p" ]; then
+		kill "$p" 2>/dev/null || true
+		i=0
+		while [ "$i" -lt 20 ]; do
+			[ -d "/proc/$p" ] || break
+			sleep 0.1
+			i=$((i + 1))
+		done
+	fi
+	rm -f "$RUN/$1.pid"
+}
+
+restore_state() {
+	mkdir -p "$STATE/bluetooth" "$STATE/bluealsa"
+	if [ -f "$BACKUP" ]; then
+		tar -xf "$BACKUP" -C "$STATE" 2>/dev/null || true
+	fi
+	# Ensure /var/lib/bluetooth and /var/lib/bluealsa point into writable /tmp state
+	[ -L /var/lib/bluetooth ] || { rm -rf /var/lib/bluetooth 2>/dev/null; ln -sf "$STATE/bluetooth" /var/lib/bluetooth 2>/dev/null || true; }
+	[ -L /var/lib/bluealsa ] || { rm -rf /var/lib/bluealsa 2>/dev/null; ln -sf "$STATE/bluealsa" /var/lib/bluealsa 2>/dev/null || true; }
+}
+
+save_state() {
+	if [ -d "$STATE/bluetooth" ] && [ -d /mnt/SDCARD/.userdata/rg353v ]; then
+		tar -cf "$BACKUP.tmp" -C "$STATE" bluetooth bluealsa 2>/dev/null && \
+			mv -f "$BACKUP.tmp" "$BACKUP" 2>/dev/null || rm -f "$BACKUP.tmp"
+	fi
+}
+
+attach() {
+	modprobe hci_uart 2>/dev/null || true
+	for r in /sys/class/rfkill/rfkill*; do
+		[ "$(cat "$r/type" 2>/dev/null)" = "bluetooth" ] && echo 1 > "$r/state" 2>/dev/null || true
+	done
+	i=0
+	while [ "$i" -lt 60 ]; do
+		[ -d /sys/class/bluetooth/hci0 ] && return 0
+		sleep 0.1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+start() {
+	restore_state
+	mkdir -p /run/dbus /var/run/dbus
+	if [ ! -S /var/run/dbus/system_bus_socket ]; then
+		rm -f /var/run/dbus/pid
+		dbus-daemon --system --fork 2>/dev/null || true
+	fi
+	attach || return 1
+	hciconfig hci0 up 2>/dev/null || btmgmt -i hci0 power on >/dev/null 2>&1 || true
+	daemon bluetoothd /usr/libexec/bluetooth/bluetoothd -n
+	i=0
+	while [ "$i" -lt 30 ]; do
+		bluetoothctl show >/dev/null 2>&1 && break
+		sleep 0.1
+		i=$((i + 1))
+	done
+	daemon bluealsa /usr/bin/bluealsa -S -p a2dp-source -p hfp-ag --a2dp-volume
+	[ -x "$BTPLAYER" ] && daemon btplayer "$BTPLAYER"
+	return 0
+}
+
+stop() {
+	stopd btplayer
+	stopd bluealsa
+	stopd bluetoothd
+	hciconfig hci0 down 2>/dev/null || true
+	save_state
+}
+
+status() {
+	[ -d /sys/class/bluetooth/hci0 ] && running "$RUN/bluetoothd.pid"
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	status) status ;;
+	save) save_state ;;
+	restart) stop; start ;;
+	*) echo "usage: $0 start|stop|status|save|restart" >&2; exit 1 ;;
+esac

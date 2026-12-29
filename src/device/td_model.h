@@ -193,5 +193,6 @@ extern const td_model td_model_pixel2;
 extern const td_model td_model_brick;
 extern const td_model td_model_smartpro;
 extern const td_model td_model_r36s;
+extern const td_model td_model_rg353v;
 
 #endif

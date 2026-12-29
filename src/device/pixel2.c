@@ -1926,6 +1926,15 @@ bool plat_cable_link(char *addr, size_t n)
 	(void)addr;
 	(void)n;
 	return false;
+#elif defined(RK_WIFI_BUILTIN) && RK_WIFI_BUILTIN
+	/* Built-in Wi-Fi + USB cable (same contract as brick.c): files go over
+	 * the cable only while a computer has brought usb0's carrier up on a
+	 * powered cable; otherwise File Transfer uses Wi-Fi. */
+	if (read_int("/sys/class/net/usb0/carrier") != 1 ||
+	    read_int(RK_CHARGER_ONLINE) != 1)
+		return false;
+	if (addr && n) snprintf(addr, n, "%s", CABLE_ADDR);
+	return true;
 #else
 	char role[16] = "";
 	int fd = open(USB_ROLE, O_RDONLY | O_CLOEXEC);
@@ -1941,6 +1950,17 @@ bool plat_cable_link(char *addr, size_t n)
 	return true;
 #endif
 }
+
+#if RK_CABLE_LINK && defined(RK_WIFI_BUILTIN) && RK_WIFI_BUILTIN
+/* Same contract as brick.c: MENU's row and File Transfer use the cable
+ * only while a computer is actually on the cable, and Wi-Fi otherwise. */
+bool plat_cable_way(char *addr, size_t n)
+{
+	if (plat_usb_peer() != USB_PEER_COMPUTER) return false;
+	if (addr && n) snprintf(addr, n, "%s", CABLE_ADDR);
+	return true;
+}
+#endif
 
 const char *plat_cable_addr(void) { return CABLE_ADDR; }
 

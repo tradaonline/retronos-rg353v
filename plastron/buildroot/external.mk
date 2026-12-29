@@ -38,6 +38,17 @@ ifneq ($(findstring r36s,$(BR2_LINUX_KERNEL_INTREE_DTS_NAME)),)
 LINUX_PRE_BUILD_HOOKS += R36S_LINUX_ADD_DTS
 endif
 
+# Anbernic RG353V device tree layered over mainline rk3566-anbernic-rg353v.dts
+define RG353V_LINUX_ADD_DTS
+	cp $(BR2_EXTERNAL_PX2_PATH)/board/rg353v/dts/* $(@D)/arch/arm64/boot/dts/rockchip/
+	grep -q rk3566-anbernic-rg353v-zyperos $(@D)/arch/arm64/boot/dts/rockchip/Makefile || \
+		echo 'dtb-$$(CONFIG_ARCH_ROCKCHIP) += rk3566-anbernic-rg353v-zyperos.dtb' \
+		>> $(@D)/arch/arm64/boot/dts/rockchip/Makefile
+endef
+ifneq ($(findstring rg353v,$(BR2_LINUX_KERNEL_INTREE_DTS_NAME)),)
+LINUX_PRE_BUILD_HOOKS += RG353V_LINUX_ADD_DTS
+endif
+
 # The Brick's SDL2 draws through Imagination's EGL on the framebuffer, with
 # the video driver board/brick/patches/sdl2 adds (it is off unless asked for)
 ifeq ($(BR2_PACKAGE_PVR_GE8300),y)

@@ -1,0 +1,28 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Anbernic RG353V PortMaster device description (ZyperOS/portmaster/device.txt).
+
+CUR_TTY=/dev/tty0
+PM_PARAM_DEVICE="rg353v"
+PM_ANALOG_STICKS=2
+
+# rg353v_Gamepad: BUS_HOST, vendor 0x0001, product 0x3530, version 0x0100, CRC 230c.
+# A=b1 (BTN_EAST), B=b0 (BTN_SOUTH), X=b2, Y=b3, shoulders b4..b7,
+# SELECT=b8, START=b9, L3=b11, R3=b12, DPAD=b13..b16, sticks a0..a3.
+PM_SDL_LINE="19000c23010000003035000000010000,rg353v_Gamepad,a:b1,b:b0,x:b2,y:b3,back:b8,start:b9,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b11,rightstick:b12,dpup:b13,dpdown:b14,dpleft:b15,dpright:b16,leftx:a0,lefty:a1,rightx:a2,righty:a3,crc:230c,platform:Linux,"
+
+export SDL_KMSDRM_REQUIRE_DRM_MASTER=0
+export SEATD_VTBOUND=0
+export WRAPPED_PRELOAD_MALI=/usr/lib/libgbm.so.1
+export CRUSTY_GLES=2
+
+pm_device() {
+  DEVICE_NAME="Anbernic RG353V"
+  DEVICE_CPU="RK3566"
+  DEVICE_RAM=2
+  DISPLAY_WIDTH=640
+  DISPLAY_HEIGHT=480
+  ASPECT_X=4
+  ASPECT_Y=3
+  DISPLAY_ORIENTATION=0
+}

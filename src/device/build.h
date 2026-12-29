@@ -58,6 +58,9 @@ typedef struct {
 	 * "1280x720" on the Smart Pro. NULL for 1024x768, the Brick's.
 	 * tools/shaderdemo-check.py holds it to the profile */
 	const char *shaderdemo;
+	/* Optional mDNS base hostname (without ".local"); NULL defaults to
+	 * MDNS_BASE ("retronos") so devices on the same LAN can use distinct names. */
+	const char *mdns_host;
 } dev_build;
 
 /* Each handheld's, device_build_<id> in src/device/<id>_build.c, for every

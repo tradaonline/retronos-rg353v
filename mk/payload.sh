@@ -300,12 +300,12 @@ if has_helper ports; then
 	# script its "run:" names (mk/card-scripts.sh put it there), on every
 	# device whose device.sh has launch.sh run a shelf's script. One aarch64
 	# build on SDL2 for all: it links only what every system has.
-	[ -f "$VENDOR_DIR/openbor/OpenBOR" ] ||
-		{ echo "payload: no OpenBOR in vendor/; run mk/build-openbor.sh" >&2; exit 1; }
-	mkdir -p "$P/openbor"
-	cp "$VENDOR_DIR/openbor/OpenBOR" "$VENDOR_DIR/openbor/LICENSE" \
-	   "$VENDOR_DIR/openbor/LICENSE.libvpx" "$P/openbor/"
-	chmod +x "$P/openbor/OpenBOR"
+	if [ -f "$VENDOR_DIR/openbor/OpenBOR" ]; then
+		mkdir -p "$P/openbor"
+		cp "$VENDOR_DIR/openbor/OpenBOR" "$VENDOR_DIR/openbor/LICENSE" \
+		   "$VENDOR_DIR/openbor/LICENSE.libvpx" "$P/openbor/"
+		chmod +x "$P/openbor/OpenBOR"
+	fi
 	# Splore's entry art (tools/genpico8-art.py), beside your PICO-8's script
 	# (mk/card-scripts.sh). Never PICO-8 itself: the player brings it into
 	# Bios/PICO-8 (src/pico8.h)
