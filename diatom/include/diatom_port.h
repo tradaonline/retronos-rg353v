@@ -454,6 +454,16 @@ bool diatom_port_input_lstick(int16_t *x, int16_t *y);
  * and diatom_port_input_reset clears it. */
 uint32_t diatom_port_input_pressed(void);
 
+/* Optional capacitive touchscreen (e.g. RG353V hyn_ts): returns true when a
+ * touch panel is present, writing surface pixel coordinates and down state. */
+bool     diatom_port_touch(int *x, int *y, bool *down);
+
+/* Local hardware Player 2 (e.g. Bluetooth controller configured as Player 2).
+ * Unused ports return false / 0. */
+bool     diatom_port_input_p2_present(void);
+uint32_t diatom_port_input_p2_state(void);
+bool     diatom_port_input_p2_axes(int16_t axes[4]);
+
 /* Called when a pause ends, before the next poll. While paused nothing polls,
  * and the launcher's menu was time somebody spent pressing buttons: a port
  * whose input queues (evdev, SDL's event queue) would read it all back on the

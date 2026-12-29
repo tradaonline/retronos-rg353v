@@ -41,6 +41,76 @@
 static bool hdmi_active;
 static rk_hdmi_mon hdmi_mon = RK_HDMI_MON_INIT;
 #endif
+#if defined(RK_EXTPAD) && RK_EXTPAD
+#include "rgsp_extpad.h"
+static rgsp_extpad_mon extpad = RGSP_EXTPAD_MON_INIT;
+static uint32_t ext_prev_buttons;
+static uint32_t ext_stick_dir;
+static int ext_port = 1;
+static int ext_layout = RGSP_EXT_LAYOUT_NINTENDO;
+
+static in_button ext_to_in_button(int b)
+{
+	switch (b) {
+	case RGSP_EXT_UP:     return IN_UP;
+	case RGSP_EXT_DOWN:   return IN_DOWN;
+	case RGSP_EXT_LEFT:   return IN_LEFT;
+	case RGSP_EXT_RIGHT:  return IN_RIGHT;
+	case RGSP_EXT_A:      return IN_ACCEPT;
+	case RGSP_EXT_B:      return IN_BACK;
+	case RGSP_EXT_X:      return IN_X;
+	case RGSP_EXT_Y:      return IN_Y;
+	case RGSP_EXT_L1:     return IN_L1;
+	case RGSP_EXT_R1:     return IN_R1;
+	case RGSP_EXT_L2:     return IN_L2;
+	case RGSP_EXT_R2:     return IN_R2;
+	case RGSP_EXT_SELECT: return IN_SELECT;
+	case RGSP_EXT_START:  return IN_START;
+	case RGSP_EXT_MENU:   return IN_MENU;
+	default:              return IN_NONE;
+	}
+}
+
+bool plat_extpad_connected(void) { return extpad.fd >= 0; }
+
+void plat_extpad_config(int port, int layout)
+{
+	ext_port = (port == 2) ? 2 : 1;
+	ext_layout = (layout == RGSP_EXT_LAYOUT_XBOX) ? RGSP_EXT_LAYOUT_XBOX : RGSP_EXT_LAYOUT_NINTENDO;
+	rgsp_extpad_cfg_write(ext_port, ext_layout);
+	rgsp_extpad_set_layout(&extpad, ext_layout);
+}
+
+static void extpad_launcher_poll(in_state *st)
+{
+	uint32_t cur, diff;
+	int16_t lx, ly;
+
+	rgsp_extpad_poll(&extpad);
+	if (extpad.fd >= 0 && extpad.has_lstick) {
+		lx = extpad.axes[0];
+		ly = extpad.axes[1];
+		if (lx < -18000)      ext_stick_dir = (ext_stick_dir & ~RGSP_EXT_BIT(RGSP_EXT_RIGHT)) | RGSP_EXT_BIT(RGSP_EXT_LEFT);
+		else if (lx > 18000)  ext_stick_dir = (ext_stick_dir & ~RGSP_EXT_BIT(RGSP_EXT_LEFT)) | RGSP_EXT_BIT(RGSP_EXT_RIGHT);
+		else if (lx > -12000 && lx < 12000) ext_stick_dir &= ~(RGSP_EXT_BIT(RGSP_EXT_LEFT) | RGSP_EXT_BIT(RGSP_EXT_RIGHT));
+
+		if (ly < -18000)      ext_stick_dir = (ext_stick_dir & ~RGSP_EXT_BIT(RGSP_EXT_DOWN)) | RGSP_EXT_BIT(RGSP_EXT_UP);
+		else if (ly > 18000)  ext_stick_dir = (ext_stick_dir & ~RGSP_EXT_BIT(RGSP_EXT_UP)) | RGSP_EXT_BIT(RGSP_EXT_DOWN);
+		else if (ly > -12000 && ly < 12000) ext_stick_dir &= ~(RGSP_EXT_BIT(RGSP_EXT_UP) | RGSP_EXT_BIT(RGSP_EXT_DOWN));
+	} else {
+		ext_stick_dir = 0;
+	}
+	cur = extpad.buttons | ext_stick_dir;
+	diff = cur ^ ext_prev_buttons;
+	if (diff) {
+		for (int b = 0; b < RGSP_EXT_COUNT; b++) {
+			if (diff & RGSP_EXT_BIT(b))
+				plat_key(st, ext_to_in_button(b), (cur >> b) & 1u);
+		}
+		ext_prev_buttons = cur;
+	}
+}
+#endif
 #if defined(RK_FN_SWITCH) && RK_FN_SWITCH
 #include "i18n.h"
 #include "pcm_share.h"
@@ -1061,6 +1131,15 @@ bool plat_input_init(void)
 
 	snprintf(marker, sizeof marker, "%s/.input_debug", P_ROOT);
 	dbg_input = getenv("ZYPEROS_INPUT_DEBUG") != NULL || access(marker, F_OK) == 0;
+#if defined(RK_EXTPAD) && RK_EXTPAD
+	ext_port = db_get_int(db_dev(), "bt_pad_port", 1);
+	if (ext_port != 1 && ext_port != 2) ext_port = 1;
+	ext_layout = db_get_int(db_dev(), "bt_pad_layout", RGSP_EXT_LAYOUT_NINTENDO);
+	if (ext_layout != RGSP_EXT_LAYOUT_NINTENDO && ext_layout != RGSP_EXT_LAYOUT_XBOX)
+		ext_layout = RGSP_EXT_LAYOUT_NINTENDO;
+	rgsp_extpad_cfg_write(ext_port, ext_layout);
+	rgsp_extpad_init(&extpad, ext_layout);
+#endif
 	if (fd_pad < 0 || fd_keys < 0 || fd_power < 0) input_scan();
 	if (fd_pad < 0)   fprintf(stderr, "input: no gamepad found\n");
 	if (fd_keys < 0)  fprintf(stderr, "input: no volume keys found\n");
@@ -1085,6 +1164,11 @@ void plat_input_flush(void)
 	drain(fd_pad);
 	drain(fd_keys);
 	drain(fd_power);
+#if defined(RK_EXTPAD) && RK_EXTPAD
+	rgsp_extpad_flush(&extpad);
+	ext_prev_buttons = extpad.buttons;
+	ext_stick_dir = 0;
+#endif
 	plat_menu_forget();
 }
 
@@ -1272,6 +1356,9 @@ void plat_input_poll(in_state *st)
 	poll_fd(fd_pad, st);
 	poll_fd(fd_keys, st);
 	poll_fd(fd_power, st);
+#if defined(RK_EXTPAD) && RK_EXTPAD
+	extpad_launcher_poll(st);
+#endif
 #if defined(RK_HDMI) && RK_HDMI
 	{
 		int hdmi_now = rk_hdmi_poll(&hdmi_mon);

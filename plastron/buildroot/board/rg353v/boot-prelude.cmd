@@ -9,4 +9,4 @@
 setenv kernel_addr_r 0x02200000
 setenv zy_root /dev/mmcblk0p
 setenv zy_dtb rk3566-anbernic-rg353v-zyperos.dtb
-setenv zy_args "rootfstype=squashfs ro rootwait=20 console=ttyS2,1500000 console=tty1 panic=10 watchdog.open_timeout=60 sysctl.kernel.hung_task_timeout_secs=60 sysctl.kernel.hung_task_panic=1"
+setenv zy_args "rootfstype=squashfs ro rootwait=20 console=ttyS2,1500000 console=tty1 quiet loglevel=1 rcu_expedited=1 panic=10 watchdog.open_timeout=60 sysctl.kernel.hung_task_timeout_secs=60 sysctl.kernel.hung_task_panic=1"

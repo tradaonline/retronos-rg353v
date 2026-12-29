@@ -24,5 +24,7 @@
 #define RK_GPU_LIGHT_HZ    "200000000"
 #define RK_GPU_FLOOR_TOP   "800000000"
 #define RK_HDMI            1
+#define RK_TOUCH           1
+#define RK_EXTPAD          1
 
 #include "pixel2.c"

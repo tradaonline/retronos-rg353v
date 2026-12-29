@@ -877,6 +877,10 @@ void diatom_port_input_poll(void)
 
 uint32_t diatom_port_input_state(void) { return g_buttons; }
 uint32_t diatom_port_input_pressed(void) { return g_pressed; }
+bool     diatom_port_touch(int *x, int *y, bool *down) { (void)x; (void)y; (void)down; return false; }
+bool     diatom_port_input_p2_present(void) { return false; }
+uint32_t diatom_port_input_p2_state(void) { return 0; }
+bool     diatom_port_input_p2_axes(int16_t axes[4]) { (void)axes; return false; }
 
 /* No sticks: the keyboard is a d-pad. A script's left stick where it moves
  * one (DIATOM_INPUT_SCRIPT's lx= and ly=), the right one in the middle. */

@@ -12,5 +12,6 @@
 #define RK_WIFI_BUILTIN 1
 #define RK_CABLE_LINK   1
 #define RK_HDMI         1
+#define RK_EXTPAD       1
 
 #include "pixel2.c"

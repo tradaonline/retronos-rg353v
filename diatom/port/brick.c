@@ -2982,6 +2982,10 @@ void diatom_port_input_poll(void)
 
 uint32_t diatom_port_input_state(void) { return g_buttons; }
 uint32_t diatom_port_input_pressed(void) { return g_pressed; }
+bool     diatom_port_touch(int *x, int *y, bool *down) { (void)x; (void)y; (void)down; return false; }
+bool     diatom_port_input_p2_present(void) { return false; }
+uint32_t diatom_port_input_p2_state(void) { return 0; }
+bool     diatom_port_input_p2_axes(int16_t axes[4]) { (void)axes; return false; }
 
 bool diatom_port_input_axes(int16_t axes[4])
 {

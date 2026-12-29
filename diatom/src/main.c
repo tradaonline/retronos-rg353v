@@ -3917,6 +3917,10 @@ static int run_session_inner(const diatom_session *sn)
 		diatom_levels_frame();
 		levels_tick();
 		audio_tick();
+		if (!g_port_dev[0] && diatom_port_input_p2_present()) {
+			if (port_give(1, RETRO_DEVICE_JOYPAD))
+				printf("diatom: player 2: port 1 is a joypad\n");
+		}
 
 		/* The pad, and Diatom's own keys pressed at any poll since the last
 		 * turn: MENU, the stick's turn and the DS's screens act on a press
@@ -4055,9 +4059,54 @@ static int run_session_inner(const diatom_session *sn)
 					sty_frame(dirs, (b & DIATOM_BIT(DIATOM_BTN_A)) != 0);
 				}
 				{
-					int16_t px, py;
-					bool pd = sty_pointer(&px, &py);
+					int16_t px = 0, py = 0;
+					bool pd = false;
+					int tx = 0, ty = 0;
+					bool tdown = false;
+					static bool touch_active;
+					static int16_t touch_px, touch_py;
 
+					if (diatom_port_touch(&tx, &ty, &tdown)) {
+						if (tdown) {
+							bool hit = false;
+							int pi;
+
+							for (pi = 0; pi < g_nplanes; pi++) {
+								const diatom_plane *pl = &g_planes[pi];
+
+								if (pl->src.y >= g_base_h / 2 &&
+								    pl->dst.w > 0 && pl->dst.h > 0 &&
+								    pl->src.w > 0 && pl->src.h > 0 &&
+								    tx >= pl->dst.x && tx < pl->dst.x + pl->dst.w &&
+								    ty >= pl->dst.y && ty < pl->dst.y + pl->dst.h) {
+									int bx = (tx - pl->dst.x) * pl->src.w / pl->dst.w;
+									int by = (ty - pl->dst.y) * pl->src.h / pl->dst.h;
+
+									if (bx < 0) bx = 0;
+									if (bx >= pl->src.w) bx = pl->src.w - 1;
+									if (by < 0) by = 0;
+									if (by >= pl->src.h) by = pl->src.h - 1;
+									touch_px = (int16_t)((2 * bx + 1) * 0xffff / (2 * pl->src.w) - 0x7fff);
+									touch_py = (int16_t)((2 * by + 1) * 0x8000 / (2 * pl->src.h));
+									touch_active = true;
+									hit = true;
+									break;
+								}
+							}
+							if (!hit) touch_active = false;
+						} else {
+							touch_active = false;
+						}
+					} else {
+						touch_active = false;
+					}
+					if (touch_active) {
+						px = touch_px;
+						py = touch_py;
+						pd = true;
+					} else {
+						pd = sty_pointer(&px, &py);
+					}
 					diatom_env_pointer(pd, px, py);
 				}
 			}

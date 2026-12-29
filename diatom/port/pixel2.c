@@ -71,6 +71,15 @@
 #ifndef RK_BOOST_VOL_CELLS
 #define RK_BOOST_VOL_CELLS 0   /* every handheld's own */
 #endif
+#ifndef RK_TOUCH
+#define RK_TOUCH 0
+#endif
+#ifndef RK_EXTPAD
+#define RK_EXTPAD 0
+#endif
+#if RK_EXTPAD
+#include "../../src/device/rgsp_extpad.h"
+#endif
 
 #include <SDL.h>
 
@@ -325,9 +334,59 @@ static int      g_pad_fd = -1;      /* the gamepad: "gkd_pixel2_joypad" */
 static char     g_pad_path[32];     /* its node, opened again to rumble */
 static int      g_keys_fd = -1;     /* the volume keys: "gpio-keys" */
 static int      g_jack_fd = -1;     /* the codec's jack switch */
+#if RK_TOUCH
+static int      g_touch_fd = -1;    /* capacitive touchscreen (hyn_ts) */
+static bool     g_touch_mt;
+static int      g_touch_slot;
+static bool     g_touch_down;
+static int      g_touch_rx, g_touch_ry;
+static int      g_touch_minx, g_touch_maxx, g_touch_miny, g_touch_maxy;
+#endif
 static uint32_t g_buttons;
 static uint32_t g_pressed;          /* went down during the last poll */
 static bool     g_input_debug;
+#if RK_EXTPAD
+static rgsp_extpad_mon g_extpad = RGSP_EXTPAD_MON_INIT;
+static int             g_ext_port = 1;
+static int             g_ext_layout = RGSP_EXT_LAYOUT_NINTENDO;
+static uint32_t        g_ext_p1_buttons;
+
+static uint32_t ext_to_diatom_bits(uint32_t ext)
+{
+	static const int map[RGSP_EXT_COUNT] = {
+		[RGSP_EXT_UP]     = DIATOM_BTN_UP,
+		[RGSP_EXT_DOWN]   = DIATOM_BTN_DOWN,
+		[RGSP_EXT_LEFT]   = DIATOM_BTN_LEFT,
+		[RGSP_EXT_RIGHT]  = DIATOM_BTN_RIGHT,
+		[RGSP_EXT_A]      = DIATOM_BTN_A,
+		[RGSP_EXT_B]      = DIATOM_BTN_B,
+		[RGSP_EXT_X]      = DIATOM_BTN_X,
+		[RGSP_EXT_Y]      = DIATOM_BTN_Y,
+		[RGSP_EXT_L1]     = DIATOM_BTN_L1,
+		[RGSP_EXT_R1]     = DIATOM_BTN_R1,
+		[RGSP_EXT_L2]     = DIATOM_BTN_L2,
+		[RGSP_EXT_R2]     = DIATOM_BTN_R2,
+		[RGSP_EXT_SELECT] = DIATOM_BTN_SELECT,
+		[RGSP_EXT_START]  = DIATOM_BTN_START,
+		[RGSP_EXT_MENU]   = DIATOM_BTN_MENU,
+		[RGSP_EXT_L3]     = DIATOM_BTN_L3,
+		[RGSP_EXT_R3]     = DIATOM_BTN_R3,
+	};
+	uint32_t out = 0;
+
+	for (int b = 0; b < RGSP_EXT_COUNT; b++) {
+		if (ext & RGSP_EXT_BIT(b))
+			out |= DIATOM_BIT(map[b]);
+	}
+	return out;
+}
+
+static void extpad_reload_cfg(void)
+{
+	rgsp_extpad_cfg_read(&g_ext_port, &g_ext_layout);
+	rgsp_extpad_set_layout(&g_extpad, g_ext_layout);
+}
+#endif
 
 /* Kernel code -> Diatom button: the launcher's table of the handheld's keys
  * (RK_KEYS; ZyperOS's src/device/pixel2_input.h says how the Pixel 2's were
@@ -380,7 +439,7 @@ static void port_logf(diatom_log_level lvl, const char *fmt, ...)
  * scan was the same shape - one per device, closing everything passed over. */
 static void input_scan(void)
 {
-	unsigned long keys[NLONGS(KEY_MAX)], sw[NLONGS(SW_MAX)];
+	unsigned long keys[NLONGS(KEY_MAX)], sw[NLONGS(SW_MAX)], abs[NLONGS(ABS_MAX)];
 	char path[32];
 	int i, fd;
 
@@ -391,14 +450,40 @@ static void input_scan(void)
 		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
 		memset(keys, 0, sizeof keys);
 		memset(sw, 0, sizeof sw);
+		memset(abs, 0, sizeof abs);
 		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
 		ioctl(fd, EVIOCGBIT(EV_SW, sizeof sw), sw);
+		ioctl(fd, EVIOCGBIT(EV_ABS, sizeof abs), abs);
 		if      (g_pad_fd < 0  && BIT_IS_SET(keys, BTN_SOUTH)) {
 			g_pad_fd = fd;
 			snprintf(g_pad_path, sizeof g_pad_path, "%s", path);
 		}
 		else if (g_keys_fd < 0 && BIT_IS_SET(keys, KEY_VOLUMEUP))       g_keys_fd = fd;
 		else if (RK_JACK && g_jack_fd < 0 && BIT_IS_SET(sw, SW_HEADPHONE_INSERT)) g_jack_fd = fd;
+#if RK_TOUCH
+		else if (g_touch_fd < 0 &&
+		         ((BIT_IS_SET(abs, ABS_MT_POSITION_X) && BIT_IS_SET(abs, ABS_MT_POSITION_Y)) ||
+		          (BIT_IS_SET(keys, BTN_TOUCH) && BIT_IS_SET(abs, ABS_X) && BIT_IS_SET(abs, ABS_Y)))) {
+			struct input_absinfo ax, ay;
+			bool mt = BIT_IS_SET(abs, ABS_MT_POSITION_X) && BIT_IS_SET(abs, ABS_MT_POSITION_Y);
+			int cx = mt ? ABS_MT_POSITION_X : ABS_X;
+			int cy = mt ? ABS_MT_POSITION_Y : ABS_Y;
+
+			if (ioctl(fd, EVIOCGABS(cx), &ax) == 0 && ioctl(fd, EVIOCGABS(cy), &ay) == 0 &&
+			    ax.maximum > ax.minimum && ay.maximum > ay.minimum) {
+				g_touch_fd = fd;
+				g_touch_mt = mt;
+				g_touch_minx = ax.minimum;
+				g_touch_maxx = ax.maximum;
+				g_touch_miny = ay.minimum;
+				g_touch_maxy = ay.maximum;
+				g_touch_slot = 0;
+				g_touch_down = false;
+			} else {
+				kept = false;
+			}
+		}
+#endif
 		else kept = false;
 		if (!kept) close(fd);
 	}
@@ -1432,12 +1517,24 @@ static int16_t stick_axis(int i)
 
 bool diatom_port_input_axes(int16_t axes[4])
 {
+	bool have = false;
 	int i;
 
 	if (g_sticks < 0) sticks_read();
-	if (g_sticks <= 0) return false;
-	for (i = 0; i < 4; i++) axes[i] = stick_axis(i);
-	return true;
+	if (g_sticks > 0) {
+		for (i = 0; i < 4; i++) axes[i] = stick_axis(i);
+		have = true;
+	} else {
+		memset(axes, 0, 4 * sizeof axes[0]);
+	}
+#if RK_EXTPAD
+	if (g_extpad.fd >= 0 && g_ext_port == 1 && (g_extpad.has_lstick || g_extpad.has_rstick)) {
+		for (i = 0; i < 4; i++)
+			if (!axes[i] && g_extpad.axes[i]) axes[i] = g_extpad.axes[i];
+		have = true;
+	}
+#endif
+	return have;
 }
 
 /* The stick as the d-pad's: the launcher's dead middle out (RK_STICK_DEAD,
@@ -1446,14 +1543,57 @@ bool diatom_port_input_axes(int16_t axes[4])
 bool diatom_port_input_lstick(int16_t *x, int16_t *y)
 {
 	int dx, dy;
+	bool have = false;
 
+	*x = *y = 0;
 	if (g_sticks < 0) sticks_read();
-	if (g_sticks <= 0) return false;
-	dx = g_stick[0].flat > RK_STICK_DEAD ? g_stick[0].flat : RK_STICK_DEAD;
-	dy = g_stick[1].flat > RK_STICK_DEAD ? g_stick[1].flat : RK_STICK_DEAD;
-	*x = stick_axis_dead(0, dx);
-	*y = stick_axis_dead(1, dy);
+	if (g_sticks > 0) {
+		dx = g_stick[0].flat > RK_STICK_DEAD ? g_stick[0].flat : RK_STICK_DEAD;
+		dy = g_stick[1].flat > RK_STICK_DEAD ? g_stick[1].flat : RK_STICK_DEAD;
+		*x = stick_axis_dead(0, dx);
+		*y = stick_axis_dead(1, dy);
+		have = true;
+	}
+#if RK_EXTPAD
+	if (g_extpad.fd >= 0 && g_ext_port == 1 && g_extpad.has_lstick) {
+		if (!*x && g_extpad.axes[0]) *x = g_extpad.axes[0];
+		if (!*y && g_extpad.axes[1]) *y = g_extpad.axes[1];
+		have = true;
+	}
+#endif
+	return have;
+}
+
+bool diatom_port_input_p2_present(void)
+{
+#if RK_EXTPAD
+	return g_extpad.fd >= 0 && g_ext_port == 2;
+#else
+	return false;
+#endif
+}
+
+uint32_t diatom_port_input_p2_state(void)
+{
+#if RK_EXTPAD
+	if (g_extpad.fd < 0 || g_ext_port != 2) return 0;
+	return ext_to_diatom_bits(g_extpad.buttons) & ~DIATOM_BIT(DIATOM_BTN_MENU);
+#else
+	return 0;
+#endif
+}
+
+bool diatom_port_input_p2_axes(int16_t axes[4])
+{
+#if RK_EXTPAD
+	if (g_extpad.fd < 0 || g_ext_port != 2 || (!g_extpad.has_lstick && !g_extpad.has_rstick))
+		return false;
+	memcpy(axes, g_extpad.axes, sizeof g_extpad.axes);
 	return true;
+#else
+	(void)axes;
+	return false;
+#endif
 }
 
 /* The table's buttons held down on `fd` right now, as the kernel says */
@@ -1512,6 +1652,10 @@ static void input_open(void)
 		diatom_port_log(DIATOM_LOG_WARN, RK_PORT ": no gamepad found; no game input");
 	if (g_keys_fd < 0)
 		diatom_port_log(DIATOM_LOG_WARN, RK_PORT ": no volume keys found");
+#if RK_EXTPAD
+	extpad_reload_cfg();
+	rgsp_extpad_init(&g_extpad, g_ext_layout);
+#endif
 	pad_resync();
 }
 
@@ -1532,11 +1676,22 @@ static struct {
 void diatom_port_input_poll(void)
 {
 	struct input_event ev[32];
+#if RK_EXTPAD
+	const uint32_t before = g_buttons | g_ext_p1_buttons;
+	int was_ext_fd = g_extpad.fd;
+#else
 	const uint32_t before = g_buttons;
+#endif
 	ssize_t n;
 	size_t i, k;
 
 	gain_jack_poll();
+#if RK_EXTPAD
+	rgsp_extpad_poll(&g_extpad);
+	if (was_ext_fd < 0 && g_extpad.fd >= 0) extpad_reload_cfg();
+	g_ext_p1_buttons = (g_extpad.fd >= 0 && g_ext_port == 1)
+	                 ? ext_to_diatom_bits(g_extpad.buttons) : 0;
+#endif
 
 	/* Every press since the last poll, a tap gone up again too
 	 * (diatom_port_input_pressed) */
@@ -1608,11 +1763,73 @@ void diatom_port_input_poll(void)
 		}
 	}
 	/* And a key a resync found down whose press was in the events dropped */
+#if RK_EXTPAD
+	g_pressed |= (g_buttons | g_ext_p1_buttons) & ~before;
+#else
 	g_pressed |= g_buttons & ~before;
+#endif
+#if RK_TOUCH
+	while (g_touch_fd >= 0 && (n = read(g_touch_fd, ev, sizeof ev)) > 0) {
+		for (i = 0; i < (size_t)n / sizeof ev[0]; i++) {
+			if (g_touch_mt) {
+				if (ev[i].type == EV_ABS) {
+					if (ev[i].code == ABS_MT_SLOT) g_touch_slot = ev[i].value;
+					else if (g_touch_slot == 0 && ev[i].code == ABS_MT_TRACKING_ID)
+						g_touch_down = ev[i].value >= 0;
+					else if (g_touch_slot == 0 && ev[i].code == ABS_MT_POSITION_X)
+						g_touch_rx = ev[i].value;
+					else if (g_touch_slot == 0 && ev[i].code == ABS_MT_POSITION_Y)
+						g_touch_ry = ev[i].value;
+				} else if (ev[i].type == EV_KEY && ev[i].code == BTN_TOUCH) {
+					if (!ev[i].value) g_touch_down = false;
+				}
+			} else {
+				if (ev[i].type == EV_KEY && ev[i].code == BTN_TOUCH)
+					g_touch_down = ev[i].value != 0;
+				else if (ev[i].type == EV_ABS && ev[i].code == ABS_X)
+					g_touch_rx = ev[i].value;
+				else if (ev[i].type == EV_ABS && ev[i].code == ABS_Y)
+					g_touch_ry = ev[i].value;
+			}
+		}
+	}
+#endif
 }
 
-uint32_t diatom_port_input_state(void) { return g_buttons; }
+uint32_t diatom_port_input_state(void)
+{
+#if RK_EXTPAD
+	return g_buttons | g_ext_p1_buttons;
+#else
+	return g_buttons;
+#endif
+}
 uint32_t diatom_port_input_pressed(void) { return g_pressed; }
+
+bool diatom_port_touch(int *x, int *y, bool *down)
+{
+#if RK_TOUCH
+	long long span_x, span_y, px, py;
+
+	if (g_touch_fd < 0 || g_surface_w <= 1 || g_surface_h <= 1) return false;
+	span_x = (long long)g_touch_maxx - (long long)g_touch_minx;
+	span_y = (long long)g_touch_maxy - (long long)g_touch_miny;
+	if (span_x <= 0 || span_y <= 0) return false;
+	px = ((long long)g_touch_rx - (long long)g_touch_minx) * (g_surface_w - 1) / span_x;
+	py = ((long long)g_touch_ry - (long long)g_touch_miny) * (g_surface_h - 1) / span_y;
+	if (px < 0) px = 0;
+	if (px >= g_surface_w) px = g_surface_w - 1;
+	if (py < 0) py = 0;
+	if (py >= g_surface_h) py = g_surface_h - 1;
+	if (x) *x = (int)px;
+	if (y) *y = (int)py;
+	if (down) *down = g_touch_down;
+	return true;
+#else
+	(void)x; (void)y; (void)down;
+	return false;
+#endif
+}
 
 /* The force feedback's strength is the motor's: the scale multiplies it,
  * rounded, so Full (1) is the core's own number as it always was */
@@ -1637,9 +1854,20 @@ void diatom_port_input_reset(void)
 
 	while (g_pad_fd >= 0 && read(g_pad_fd, ev, sizeof ev) > 0) { }
 	while (g_keys_fd >= 0 && read(g_keys_fd, ev, sizeof ev) > 0) { }
+#if RK_TOUCH
+	while (g_touch_fd >= 0 && read(g_touch_fd, ev, sizeof ev) > 0) { }
+	g_touch_down = false;
+	g_touch_slot = 0;
+#endif
 	memset(g_level_key, 0, sizeof g_level_key);
 	g_pressed = 0;
 	pad_resync();
+#if RK_EXTPAD
+	extpad_reload_cfg();
+	rgsp_extpad_flush(&g_extpad);
+	g_ext_p1_buttons = (g_extpad.fd >= 0 && g_ext_port == 1)
+	                 ? ext_to_diatom_bits(g_extpad.buttons) : 0;
+#endif
 }
 
 /* ---------- levels: the hardware under them --------------------------------- */
@@ -2250,6 +2478,12 @@ void diatom_port_shutdown(void)
 	if (g_pad_fd >= 0)   close(g_pad_fd);
 	if (g_keys_fd >= 0)  close(g_keys_fd);
 	if (g_jack_fd >= 0)  close(g_jack_fd);
+#if RK_TOUCH
+	if (g_touch_fd >= 0) close(g_touch_fd);
+#endif
+#if RK_EXTPAD
+	rgsp_extpad_close(&g_extpad);
+#endif
 	pthread_mutex_lock(&g_audio_dev_mx);
 	if (g_audio)         SDL_CloseAudioDevice(g_audio);
 	g_audio = 0;

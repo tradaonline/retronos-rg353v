@@ -88,7 +88,7 @@ ROOTFS_SQUASHFS_ARGS += -sort $(PX2_BOOT_SORT)
 # ZyperOS on the Pixel 2 also reads those files ahead, in that order, from
 # the start's first moment (board/px2/boot-read.sh says why). Not on the
 # R36S, whose start is not measured with it.
-ifeq ($(PLASTRON_DEVICE)$(BR2_PACKAGE_ZYPEROS),pixel2y)
+ifneq ($(filter pixel2y rg353vy,$(PLASTRON_DEVICE)$(BR2_PACKAGE_ZYPEROS)),)
 define PX2_BOOT_READ_MAKE
 	sh $(BR2_EXTERNAL_PX2_PATH)/board/px2/boot-read.sh $(TARGET_DIR) $(PX2_BOOT_SORT)
 endef

@@ -916,4 +916,9 @@ void plat_clock_zone(const char *id);   /* shared: platform.c */
  * -1 when it could not be written. */
 int plat_boot_theme(const char *text);   /* optional: 0, no theme screen */
 
+/* External/Bluetooth gamepad status and configuration (Player 1/2, button
+ * layout Nintendo/Xbox). */
+bool plat_extpad_connected(void);               /* optional: false */
+void plat_extpad_config(int port, int layout);  /* optional: nothing */
+
 #endif
