@@ -27,6 +27,13 @@
 
 It runs 100% from the **TF1** microSD card and never modifies the handheld's internal eMMC: remove the TF1 card and the device boots its stock Android firmware normally.
 
+## Other Retronos Handhelds
+
+Looking for Retronos on another device? All Retronos ports share the same launcher, built-in RomM client (with cross-device save & resume-point sync), and 9-language UI:
+
+- **TrimUI Smart Pro S (`TG5050`)** — [tradaonline/retronos](https://github.com/tradaonline/retronos): 1280×720 widescreen handheld (Allwinner A523/T527 + Mali-G57 Vulkan for PSP), ~5–6s boot, active PWM fan & `HOME` quick controls, and Wi-Fi OTA updates.
+- **Anbernic RG SP (`H700`)** — [tradaonline/retronos-rgsp](https://github.com/tradaonline/retronos-rgsp): 720×480 clamshell port with Bluetooth audio & gamepads, 720p60 HDMI out, USB Flash Drive mode, and Wi-Fi OTA updates.
+
 ## RomM, built in
 
 Retronos includes a **[RomM](https://github.com/rommapp/romm) client inside the launcher** under **MENU › Games › Downloads**:

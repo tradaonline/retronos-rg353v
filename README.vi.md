@@ -15,6 +15,13 @@ Toàn bộ hệ điều hành chạy độc lập trên thẻ **TF1**, **không 
 
 ---
 
+## Các dòng máy Retronos khác
+
+Bạn đang tìm Retronos cho dòng máy cầm tay khác? Tất cả các bản port đều dùng chung launcher, RomM tích hợp (đồng bộ save và điểm chơi tiếp giữa các máy), và giao diện 9 ngôn ngữ:
+
+- **TrimUI Smart Pro S (`TG5050`)** — [tradaonline/retronos](https://github.com/tradaonline/retronos): máy ngang màn 1280×720 (Allwinner A523/T527 + Mali-G57 Vulkan cho PSP), khởi động ~5–6 giây, điều khiển quạt PWM & menu nhanh `HOME`, cập nhật OTA qua Wi-Fi.
+- **Anbernic RG SP (`H700`)** — [tradaonline/retronos-rgsp](https://github.com/tradaonline/retronos-rgsp): máy gập màn 720×480, hỗ trợ loa/tay cầm Bluetooth song song, xuất HDMI 720p60, USB Flash Drive và cập nhật OTA qua Wi-Fi.
+
 ## RomM có sẵn trong launcher
 
 Client **[RomM](https://github.com/rommapp/romm)** nằm ngay trong **MENU › Games › Downloads**:
