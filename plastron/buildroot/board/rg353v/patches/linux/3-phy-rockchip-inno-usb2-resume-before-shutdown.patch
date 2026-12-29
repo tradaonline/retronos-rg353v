@@ -1,0 +1,98 @@
+From: Retronos <ntuananh.vn@gmail.com>
+Subject: [PATCH] phy: rockchip: inno-usb2: resume PHY ports before shutdown
+
+On RK3566 (Anbernic RG353V), rockchip_usb2phy_sm_work() suspends the idle
+host port (usb2phy1_host) after SCHEDULE_DELAY (60 s), setting phy_sus=1
+and disabling clk480m. During shutdown or reboot, device_shutdown() invokes
+ohci_shutdown() (fd8c0000.usb) with IRQs disabled (spin_lock_irqsave),
+which writes OHCI_HCR while the PHY clock is gated and stalls the bus into
+a Hard LOCKUP panic (proven via initcall_debug=1 in crash-20261229-074627).
+
+Register a reboot notifier (runs in kernel_restart_prepare() and
+kernel_shutdown_prepare(), before device_shutdown()) that cancels each
+port's delayed state-machine work, clears host line-state detection IRQ,
+and powers back on any suspended port before USB host shutdown touches
+controller registers.
+---
+ drivers/phy/rockchip/phy-rockchip-inno-usb2.c | 42 ++++++++++++++++++-
+ 1 file changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
+index 111111111111..222222222222 100644
+--- a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
++++ b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
+@@ -22,6 +22,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
++#include <linux/reboot.h>
+ #include <linux/reset.h>
+ #include <linux/mfd/syscon.h>
+ #include <linux/usb/of.h>
+@@ -257,6 +258,7 @@ struct rockchip_usb2phy {
+ 	u8			dcd_retries;
+ 	struct extcon_dev	*edev;
+ 	int			irq;
++	struct notifier_block	reboot_nb;
+ 	const struct rockchip_usb2phy_cfg	*phy_cfg;
+ 	struct rockchip_usb2phy_port	ports[USB2PHY_NUM_PORTS];
+ };
+@@ -648,6 +650,39 @@ static int rockchip_usb2phy_exit(struct phy *phy)
+ 	return 0;
+ }
+ 
++static int rockchip_usb2phy_reboot_notify(struct notifier_block *nb,
++					  unsigned long action, void *data)
++{
++	struct rockchip_usb2phy *rphy =
++		container_of(nb, struct rockchip_usb2phy, reboot_nb);
++	int i;
++
++	for (i = 0; i < rphy->phy_cfg->num_ports; i++) {
++		struct rockchip_usb2phy_port *rport = &rphy->ports[i];
++
++		if (!rport->phy)
++			continue;
++
++		if (rport->port_id == USB2PHY_PORT_HOST) {
++			cancel_delayed_work_sync(&rport->sm_work);
++		} else if (rport->port_id == USB2PHY_PORT_OTG &&
++			   rport->mode != USB_DR_MODE_HOST &&
++			   rport->mode != USB_DR_MODE_UNKNOWN) {
++			cancel_delayed_work_sync(&rport->otg_sm_work);
++			cancel_delayed_work_sync(&rport->chg_work);
++		}
++
++		mutex_lock(&rport->mutex);
++		if (rport->port_id == USB2PHY_PORT_HOST)
++			property_enable(rphy->grf, &rport->port_cfg->ls_det_en, false);
++		if (rport->suspended)
++			rockchip_usb2phy_power_on(rport->phy);
++		mutex_unlock(&rport->mutex);
++	}
++
++	return NOTIFY_DONE;
++}
++
+ static const struct phy_ops rockchip_usb2phy_ops = {
+ 	.init		= rockchip_usb2phy_init,
+ 	.exit		= rockchip_usb2phy_exit,
+@@ -1499,7 +1534,15 @@ static int rockchip_usb2phy_probe(struct platform_device *pdev)
+ 		}
+ 	}
+ 
+-	return PTR_ERR_OR_ZERO(provider);
++	if (IS_ERR(provider))
++		return PTR_ERR(provider);
++
++	rphy->reboot_nb.notifier_call = rockchip_usb2phy_reboot_notify;
++	ret = devm_register_reboot_notifier(dev, &rphy->reboot_nb);
++	if (ret)
++		dev_warn(dev, "failed to register reboot notifier: %d\n", ret);
++
++	return 0;
+ 
+ put_child:
+ 	of_node_put(child_np);
+-- 
+2.43.0
