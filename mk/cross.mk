@@ -278,12 +278,20 @@ $(BUILD)/btplayer: tools/btplayer.c
 # player leaves the screen. The version is the launcher's, for its User-Agent.
 # No format-truncation warnings: every path is bounded well inside PATH_MAX
 # (update/main.c, main), which GCC cannot see through snprintf.
+ifeq ($(DEVICE),rg353v)
+UPDATE_SRC := tools/rg353v-update.c update/slots.c
+UPDATE_CFLAGS := -Isrc -Iupdate
+UPDATE_LIBS := -lcurl -lcrypto
+else
 UPDATE_SRC := update/main.c update/manifest.c update/status.c update/slots.c update/channel.c
+UPDATE_CFLAGS :=
+UPDATE_LIBS := -lcurl -lcrypto -lz
+endif
 $(BUILD)/zyperos-update: $(UPDATE_SRC) update/update.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -std=gnu11 -D_GNU_SOURCE \
-	      -DZYPEROS_VERSION='"$(VERSION)"' -I$(SYSROOT)/usr/include \
-	      $(LDFLAGS) -o $@ $(UPDATE_SRC) -lcurl -lcrypto -lz
+	      -DZYPEROS_VERSION='"$(VERSION)"' $(UPDATE_CFLAGS) -I$(SYSROOT)/usr/include \
+	      $(LDFLAGS) -o $@ $(UPDATE_SRC) $(UPDATE_LIBS)
 
 # The device's programs: the launcher, MP4, cableid, and its helpers'
 # (ZYDEV_HELPERS; ports and Bluetooth sound are files, no program; p8fx is a
