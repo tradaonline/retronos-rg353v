@@ -1,0 +1,39 @@
+From: Retronos <ntuananh.vn@gmail.com>
+Subject: [PATCH] evdev: pass mouse->focus to SDL_SendTouch* for KMSDRM touch-to-mouse
+
+On KMSDRM, there is a single fullscreen window with mouse focus set by
+KMSDRM_CreateWindow(). SDL_EVDEV_Poll() passed NULL as the window argument
+to SDL_SendTouch() and SDL_SendTouchMotion(), which bypassed SDL's
+touch-to-mouse synthesis (guarded by `if (window)` in SDL_touch.c).
+Games that only read mouse events (e.g. Match Three) therefore ignored
+touchscreen input while games reading touch events directly (e.g.
+Klondike, Lines 98) worked.
+
+Pass mouse->focus (already fetched above in SDL_EVDEV_Poll()) instead of
+NULL so both raw touch events and synthesized mouse events work on KMSDRM.
+---
+ src/core/linux/SDL_evdev.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+--- a/src/core/linux/SDL_evdev.c
++++ b/src/core/linux/SDL_evdev.c
+@@ -657,16 +657,16 @@
+                              * be window-relative in that case. */
+                             switch (item->touchscreen_data->slots[j].delta) {
+                             case EVDEV_TOUCH_SLOTDELTA_DOWN:
+-                                SDL_SendTouch(item->fd, item->touchscreen_data->slots[j].tracking_id, NULL, SDL_TRUE, norm_x, norm_y, norm_pressure);
++                                SDL_SendTouch(item->fd, item->touchscreen_data->slots[j].tracking_id, mouse->focus, SDL_TRUE, norm_x, norm_y, norm_pressure);
+                                 item->touchscreen_data->slots[j].delta = EVDEV_TOUCH_SLOTDELTA_NONE;
+                                 break;
+                             case EVDEV_TOUCH_SLOTDELTA_UP:
+-                                SDL_SendTouch(item->fd, item->touchscreen_data->slots[j].tracking_id, NULL, SDL_FALSE, norm_x, norm_y, norm_pressure);
++                                SDL_SendTouch(item->fd, item->touchscreen_data->slots[j].tracking_id, mouse->focus, SDL_FALSE, norm_x, norm_y, norm_pressure);
+                                 item->touchscreen_data->slots[j].tracking_id = -1;
+                                 item->touchscreen_data->slots[j].delta = EVDEV_TOUCH_SLOTDELTA_NONE;
+                                 break;
+                             case EVDEV_TOUCH_SLOTDELTA_MOVE:
+-                                SDL_SendTouchMotion(item->fd, item->touchscreen_data->slots[j].tracking_id, NULL, norm_x, norm_y, norm_pressure);
++                                SDL_SendTouchMotion(item->fd, item->touchscreen_data->slots[j].tracking_id, mouse->focus, norm_x, norm_y, norm_pressure);
+                                 item->touchscreen_data->slots[j].delta = EVDEV_TOUCH_SLOTDELTA_NONE;
+                                 break;
+                             default:
