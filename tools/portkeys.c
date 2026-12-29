@@ -3999,7 +3999,7 @@ int main(int argc, char **argv)
 	osdbar_size(PANEL_S, &bw, &bh);
 	pkkeys_init(&K);
 	pkhot_init(&HOT);
-	mixer = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
+	mixer = pkdev_open_mixer("Master Playback Volume");
 	/* The launcher's device database, from launch.sh: $USERDATA_PATH/zyperos.db */
 	if (argc > 1 && sqlite3_open_v2(argv[1], &db, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK) {
 		fprintf(stderr, "portkeys: no settings at %s\n", argv[1]);

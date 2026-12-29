@@ -31,7 +31,29 @@ struct pk_ctl_elem_value {
 	} value;
 	unsigned char reserved[128];
 };
+#define PK_CTL_ELEM_READ   _IOWR('U', 0x12, struct pk_ctl_elem_value)
 #define PK_CTL_ELEM_WRITE  _IOWR('U', 0x13, struct pk_ctl_elem_value)
+
+int pkdev_open_mixer(const char *ctl_name)
+{
+	char path[32];
+	struct pk_ctl_elem_value v;
+
+	for (int i = 0; i < 8; i++) {
+		int fd;
+
+		snprintf(path, sizeof path, "/dev/snd/controlC%d", i);
+		fd = open(path, O_RDWR | O_CLOEXEC);
+		if (fd < 0) continue;
+		memset(&v, 0, sizeof v);
+		v.id.iface = 2; /* SNDRV_CTL_ELEM_IFACE_MIXER */
+		snprintf((char *)v.id.name, sizeof v.id.name, "%s", ctl_name);
+		if (ioctl(fd, PK_CTL_ELEM_READ, &v) == 0)
+			return fd;
+		close(fd);
+	}
+	return open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
+}
 
 void pkdev_ctl_write(int mixer, const char *name, long raw)
 {

@@ -53,6 +53,10 @@ void pkdev_brightness(int level);
 bool pkdev_battery(int *pct, bool *charging);
 int pkdev_battery_mv(void);
 
+/* Find and open the built-in codec control device carrying `ctl_name`
+ * (scanning /dev/snd/controlC0..7, falling back to controlC0). */
+int pkdev_open_mixer(const char *ctl_name);
+
 /* One of the codec's integer controls set by name, both channels, by ioctl
  * (no alsa-lib), for the device files: a control the codec has not is no
  * fault (a USB-C DAC's that is not plugged in) */

@@ -2120,6 +2120,27 @@ void *diatom_port_vk_get_instance_proc_addr(void)
 #endif
 }
 
+static int open_codec_mixer(void)
+{
+	char path[32];
+	struct dm_ctl_elem_value v;
+
+	for (int i = 0; i < 8; i++) {
+		int fd;
+
+		snprintf(path, sizeof path, "/dev/snd/controlC%d", i);
+		fd = open(path, O_RDWR | O_CLOEXEC);
+		if (fd < 0) continue;
+		memset(&v, 0, sizeof v);
+		v.id.iface = 2; /* SNDRV_CTL_ELEM_IFACE_MIXER */
+		snprintf((char *)v.id.name, sizeof v.id.name, "%s", GAIN_CTL);
+		if (ioctl(fd, DM_CTL_ELEM_READ, &v) == 0)
+			return fd;
+		close(fd);
+	}
+	return open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
+}
+
 bool diatom_port_init(diatom_port_caps *out)
 {
 	g_input_debug   = getenv("DIATOM_INPUT_DEBUG") != NULL;
@@ -2171,7 +2192,7 @@ bool diatom_port_init(diatom_port_caps *out)
 	}
 	g_thread_running = true;
 
-	g_mixer_fd = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
+	g_mixer_fd = open_codec_mixer();
 	jack_open();
 	input_open();
 	/* The motor is the joypad's: plastron's device tree hands PWM0 to the

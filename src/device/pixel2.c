@@ -1763,12 +1763,33 @@ static void levels_save(void)
 	db_set_int(db_dev(), "brightness", cur_bright);
 }
 
+static int open_codec_mixer(void)
+{
+	char path[32];
+	struct px_ctl_elem_info info;
+
+	for (int i = 0; i < 8; i++) {
+		int fd;
+
+		snprintf(path, sizeof path, "/dev/snd/controlC%d", i);
+		fd = open(path, O_RDWR | O_CLOEXEC);
+		if (fd < 0) continue;
+		memset(&info, 0, sizeof info);
+		info.id.iface = 2; /* SNDRV_CTL_ELEM_IFACE_MIXER */
+		snprintf((char *)info.id.name, sizeof info.id.name, "%s", GAIN_CTL);
+		if (ioctl(fd, PX_CTL_ELEM_INFO, &info) == 0)
+			return fd;
+		close(fd);
+	}
+	return open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
+}
+
 void plat_settings_init(void)
 {
 	int v, b, raw;
 
-	mixer_fd = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
-	if (mixer_fd < 0) fprintf(stderr, "settings: no /dev/snd/controlC0\n");
+	mixer_fd = open_codec_mixer();
+	if (mixer_fd < 0) fprintf(stderr, "settings: no /dev/snd/controlC*\n");
 	jack_open();
 
 	/* The player's last choice wins, as on the Brick; failing that, whatever
@@ -2002,7 +2023,13 @@ bool plat_headphones_present(void) { return jack_present() != 0; }
  * audio driver adds it. One stat, asked each time the output is decided. */
 bool plat_usb_audio_present(void)
 {
-	return access("/proc/asound/card1/usbid", F_OK) == 0;
+	char path[32];
+
+	for (int i = 0; i < 8; i++) {
+		snprintf(path, sizeof path, "/proc/asound/card%d/usbid", i);
+		if (access(path, F_OK) == 0) return true;
+	}
+	return false;
 }
 
 /* Files over the USB cable: plastron gives usb0 this handheld's own address

@@ -121,6 +121,31 @@ static int set_output(snd_ctl_t *ctl, const char *output)
 	return -1;
 }
 
+static snd_ctl_t *open_mux_ctl(void)
+{
+	snd_ctl_elem_id_t *id;
+	snd_ctl_elem_info_t *info;
+	char dev[16];
+
+	snd_ctl_elem_id_alloca(&id);
+	snd_ctl_elem_info_alloca(&info);
+	snd_ctl_elem_id_set_interface(id, SND_CTL_ELEM_IFACE_MIXER);
+	snd_ctl_elem_id_set_name(id, "Playback Mux");
+	snd_ctl_elem_info_set_id(info, id);
+
+	for (int card = 0; card < 8; card++) {
+		snd_ctl_t *ctl = NULL;
+
+		snprintf(dev, sizeof(dev), "hw:%d", card);
+		if (snd_ctl_open(&ctl, dev, 0) < 0)
+			continue;
+		if (snd_ctl_elem_info(ctl, info) >= 0)
+			return ctl;
+		snd_ctl_close(ctl);
+	}
+	return NULL;
+}
+
 int main(void)
 {
 	const char *fixed = fixed_in("/proc/cmdline", "zyaudio=");
@@ -132,7 +157,8 @@ int main(void)
 	if (fixed) {
 		char line[64];
 
-		if (snd_ctl_open(&ctl, "hw:0", 0) < 0 || set_output(ctl, fixed) < 0) {
+		ctl = open_mux_ctl();
+		if (!ctl || set_output(ctl, fixed) < 0) {
 			log_to_kernel("jackswitch: can't set Playback Mux\n");
 			sleep(10);
 			return 1;
@@ -145,8 +171,9 @@ int main(void)
 	}
 
 	fd = open_headphone_jack();
+	ctl = fd >= 0 ? open_mux_ctl() : NULL;
 
-	if (fd < 0 || snd_ctl_open(&ctl, "hw:0", 0) < 0) {
+	if (fd < 0 || !ctl) {
 		log_to_kernel("jackswitch: no headphone jack or no sound card\n");
 		/* init respawns us; don't spin */
 		sleep(10);

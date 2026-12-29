@@ -1,0 +1,3 @@
+# Required by board/zyperos/bootstate.cmd for A/B slot state address math
+# (setexpr zy_state ...) and trial boot counter (setexpr try ...).
+CONFIG_CMD_SETEXPR=y
