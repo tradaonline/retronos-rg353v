@@ -103,7 +103,6 @@ cp "$ROOT/res/fonts/ja-menu.otf" "$P/"    # when Chinese or Japanese is drawn
 cp "$ROOT/res/fonts/ja-title.otf" "$P/"
 cp "$ROOT/res/fonts/hand.ttf" "$P/"       # MP4's tape labels' handwriting, Caveat
 cp "$ROOT/res/singles.png" "$P/"          # MP4's cover for Singles, the loose songs
-cp "$ROOT/res/zyper.png" "$P/"            # Zyper's photo, on About's The name page
 # The interface sounds, every voice (src/uisound.h): the launcher reads them
 # from res/sounds/<voice>/ beside res/web/, and plays nothing without them.
 # The WAVs only, so a .DS_Store left in the folder does not ship.
@@ -112,11 +111,6 @@ for v in "$ROOT"/res/sounds/*/; do
 	mkdir -p "$P/res/sounds/$v"
 	cp "$ROOT/res/sounds/$v/"*.wav "$P/res/sounds/$v/"
 done
-# Zyper's loading loop over a paused game while a resume loads (src/loadstate.h,
-# DESIGN.md 11.73): Salt & Pepper's frames, which everything over a paused
-# game is drawn in, whatever the theme. plastron's splash has its own.
-mkdir -p "$P/res/loading"
-cp "$ROOT/res/loading/"zyper-*.png "$P/res/loading/"
 # Menu music for a card with none of its own in Menu Music (src/bgm.h): ZyperOS's few
 # free tracks, credited in THIRD-PARTY-LICENSES.md, which goes to Licenses/
 # below. The OGGs only, so a .DS_Store left in the folder does not ship;
@@ -149,6 +143,7 @@ cp "$ROOT/res/shaders/"*.glsl "$P/res/shaders/"
 # -R for i18n/, the page's words a language (tools/i18n.py), which the
 # launcher answers /i18n.js with in the language that is on.
 cp -R "$ROOT/res/web/"* "$P/res/web/"
+rm -f "$P/res/web/icon.svg" "$P/res/web/mark"*.svg "$P/res/web/zyper"*.svg
 cp "$ROOT/res/fonts/menu.ttf" "$P/res/web/menu.ttf"
 cp "$ROOT/res/fonts/title.ttf" "$P/res/web/title.ttf"
 # NES Player 2's play page came along in res/web/play, with its words in

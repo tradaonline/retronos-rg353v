@@ -67,7 +67,7 @@ start)
 	# one rather than keeping what it decided the first time
 	echo 0x0201 > bcdDevice
 	mkdir -p strings/0x409
-	echo "ZyperOS" > strings/0x409/manufacturer
+	echo "Retronos" > strings/0x409/manufacturer
 	echo "$PRODUCT" > strings/0x409/product
 	mkdir -p functions/ncm.usb0
 	echo "$CABLE_DEV_MAC" > functions/ncm.usb0/dev_addr

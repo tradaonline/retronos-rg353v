@@ -17,7 +17,7 @@
 CARD=/dev/mmcblk0
 TF2=/dev/mmcblk1
 MOUNT=/mnt/SDCARD
-DATA_LABEL=ZYPEROS
+DATA_LABEL=RETRONOS
 CHECK_CPU_MAX=1416000
 CHECK_LOG=.userdata/rg353v/logs/card-check.txt
 CARDCHECK=/usr/share/splash/cardcheck.sh

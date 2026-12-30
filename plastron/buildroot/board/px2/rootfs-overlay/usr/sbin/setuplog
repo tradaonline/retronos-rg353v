@@ -180,15 +180,15 @@ dt_u32() {
 # The device, once: what a hang on one unit and not another could come from
 device() {
 	local v f r2 r3 con type
-	echo "=== ZyperOS $1 log, start $(($(grep -c '^=== ZyperOS ' $LOG) + 1)) ==="
+	echo "=== Retronos $1 log, start $(($(grep -c '^=== Retronos ' $LOG) + 1)) ==="
 	stamp
 	echo " $1: started"
 	v=-
 	read -r v < /usr/share/zyperos/card/ZyperOS/VERSION 2> /dev/null
-	echo "ZyperOS on the image: $v"
+	echo "Retronos on the image: $v"
 	v=none
 	read -r v < /mnt/SDCARD/ZyperOS/VERSION 2> /dev/null
-	echo "ZyperOS on the card: $v"
+	echo "Retronos on the card: $v"
 	echo "kernel: $(uname -r) $(uname -v)"
 	echo "command line: $(cat /proc/cmdline)"
 	echo "model: $(tr -d '\0' < /proc/device-tree/model 2> /dev/null)"

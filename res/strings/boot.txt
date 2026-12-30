@@ -102,7 +102,7 @@ fr = Plus long que d'habitude
 de = Dauert länger als sonst
 ja = いつもより時間がかかっています
 it = Ci vuole più del solito
-vi = Mất nhiều thời gian hơn bình thường
+vi = Lâu hơn bình thường
 
 [boot.stage_mount]
 note = The step under way at the foot of the boot screen, from 5 s: the card's games partition is being opened (mounted). A short status, no full stop. At most about 800 units at meta size (37), its code follows it.
