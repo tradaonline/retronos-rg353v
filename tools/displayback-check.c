@@ -140,7 +140,7 @@ static int master;               /* 0 free, US, DIATOM, SPLASH */
 static long diatom_closes_at;    /* when Diatom's file closes; -1 never */
 static int close_turns_crtc_off; /* the kernel turns the CRTC off at that close */
 static int encoder_lit;          /* the DSI encoder shows CRTC_BIG */
-static int many_modes;           /* the panel lists 20 modes, more than displayback.c holds */
+static int many_modes;           /* the panel lists 80 modes, more than displayback.c holds (64) */
 
 static struct { uint32_t fb, mode_valid; struct modeinfo mode; } crtc;
 #define DIATOM_FB 31             /* the game's last frame */
@@ -250,7 +250,7 @@ static int fake_ioctl(int fd, unsigned long request, void *arg)
 			/* Whole or not at all, as the kernel copies a list */
 			if (m && !many_modes && c->count_modes >= 2) { m[0] = BIGGER; m[1] = PANEL; }
 			c->count_encoders = 1;
-			c->count_modes = many_modes ? 20 : 2;
+			c->count_modes = many_modes ? 80 : 2;
 			c->encoder_id = encoder_lit ? ENC_DSI : 0;
 			c->connection = 1;
 		} else if (c->connector_id == CONN_OTHER) {

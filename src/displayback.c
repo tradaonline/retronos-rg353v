@@ -82,9 +82,11 @@ _Static_assert(sizeof(struct db_create_dumb) == 32, "drm_mode_create_dumb");
 
 #define DB_CONNECTED     1u            /* drm_mode_get_connector.connection */
 #define DB_MODE_PREFERRED (1u << 3)    /* DRM_MODE_TYPE_PREFERRED */
+#define DB_CONN_HDMIA    11u           /* DRM_MODE_CONNECTOR_HDMIA */
+#define DB_CONN_HDMIB    12u           /* DRM_MODE_CONNECTOR_HDMIB */
 
 #define DB_MAX 8                       /* CRTCs, connectors, encoders; the Pixel 2 has 2, 1, 1 */
-#define DB_MAX_MODES 16                /* a connector's; the Pixel 2's panel has 1 */
+#define DB_MAX_MODES 64                /* a connector's; TVs advertise many EDID modes */
 #define DB_MAX_FBS 16                  /* this file's framebuffers; SDL makes 3 or so */
 #define DB_STEP_MAX 50                 /* ms between tries for master, at most */
 
@@ -175,32 +177,51 @@ int displayback_find(int fd, displayback_panel *p)
 	if (res.count_crtcs > DB_MAX) res.count_crtcs = DB_MAX;
 	if (res.count_connectors > DB_MAX) res.count_connectors = DB_MAX;
 
+	displayback_panel fallback = { 0 };
+	int have_fallback = 0;
+
 	for (i = 0; i < res.count_connectors; i++) {
 		struct db_connector c;
 		struct db_encoder e;
+		uint32_t found_crtc = 0;
+		int is_hdmi;
 
 		if (get_connector(fd, conns[i], &c, encs, NULL) != 0) continue;
 		if (c.connection != DB_CONNECTED) continue;
-		p->connector = conns[i];
+		is_hdmi = (c.connector_type == DB_CONN_HDMIA || c.connector_type == DB_CONN_HDMIB);
 		/* The CRTC its encoder shows: the one lit when SDL started */
 		memset(&e, 0, sizeof e);
 		e.encoder_id = c.encoder_id;
 		if (c.encoder_id && displayback_ioctl(fd, DB_GETENCODER, &e) == 0 && e.crtc_id) {
-			p->crtc = e.crtc_id;
+			found_crtc = e.crtc_id;
+		} else {
+			/* None lit: the first CRTC one of its encoders can use */
+			for (j = 0; j < c.count_encoders && !found_crtc; j++) {
+				memset(&e, 0, sizeof e);
+				e.encoder_id = encs[j];
+				if (displayback_ioctl(fd, DB_GETENCODER, &e) != 0) continue;
+				for (k = 0; k < res.count_crtcs; k++)
+					if (e.possible_crtcs & (1u << k)) {
+						found_crtc = crtcs[k];
+						break;
+					}
+			}
+		}
+		if (!found_crtc) continue;
+		if (is_hdmi) {
+			p->connector = conns[i];
+			p->crtc = found_crtc;
 			return 0;
 		}
-		/* None lit: the first CRTC one of its encoders can use */
-		for (j = 0; j < c.count_encoders; j++) {
-			memset(&e, 0, sizeof e);
-			e.encoder_id = encs[j];
-			if (displayback_ioctl(fd, DB_GETENCODER, &e) != 0) continue;
-			for (k = 0; k < res.count_crtcs; k++)
-				if (e.possible_crtcs & (1u << k)) {
-					p->crtc = crtcs[k];
-					return 0;
-				}
+		if (!have_fallback) {
+			fallback.connector = conns[i];
+			fallback.crtc = found_crtc;
+			have_fallback = 1;
 		}
-		p->connector = 0;
+	}
+	if (have_fallback) {
+		*p = fallback;
+		return 0;
 	}
 	return -1;
 }

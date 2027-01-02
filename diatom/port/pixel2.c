@@ -830,11 +830,14 @@ static bool take_display(void)
 	tg5050_power_apply();
 #endif
 #if defined(RK_HDMI) && RK_HDMI
-	if (g_hdmi_on && g_blank_crtc_id)
+	if (g_hdmi_on && g_blank_crtc_id && g_blank_crtc_id != g_crtc_id)
 		drmModeSetCrtc(g_drm_fd, g_blank_crtc_id, 0, 0, 0, NULL, 0, NULL);
 #endif
 	crtc = drmModeGetCrtc(g_drm_fd, g_crtc_id);
-	g_crtc_lit = crtc && crtc->mode_valid && crtc->buffer_id;
+	g_crtc_lit = crtc && crtc->mode_valid && crtc->buffer_id &&
+	             crtc->mode.hdisplay == g_mode.hdisplay &&
+	             crtc->mode.vdisplay == g_mode.vdisplay &&
+	             crtc->mode.vrefresh == g_mode.vrefresh;
 	drmModeFreeCrtc(crtc);
 	/* The table on the display is the last program's, and the brightness
 	 * may have moved on the shelf since this process last set one:
@@ -956,7 +959,7 @@ static int put_on_glass(uint32_t fb, bool *done)
 	 * change it, as the standalone path's does, and after it the frames flip
 	 * as usual. */
 	flip_err = errno;
-	if (flip_err == EINVAL &&
+	if ((flip_err == EINVAL || flip_err == ENOSPC || flip_err == ERANGE) &&
 	    drmModeSetCrtc(g_drm_fd, g_crtc_id, fb, 0, 0, &g_connector_id, 1, &g_mode) == 0) {
 		port_logf(DIATOM_LOG_INFO, RK_PORT ": what was lit would not take "
 		          "a flip; set the mode with this frame instead");
@@ -974,7 +977,12 @@ static int put_on_glass(uint32_t fb, bool *done)
  * refresh or two, at a brightness step or when the display comes back. */
 static void display_gamma(void)
 {
-	int want = __atomic_load_n(&g_gamma_want, __ATOMIC_RELAXED), n;
+	int want, n;
+
+#if defined(RK_HDMI) && RK_HDMI
+	if (g_hdmi_on) return;
+#endif
+	want = __atomic_load_n(&g_gamma_want, __ATOMIC_RELAXED);
 
 	if (want < 0) {
 		int unset = -1, now = backlight_read();
@@ -2259,7 +2267,8 @@ static bool kms_find(void)
 		int best_area = 0;
 		for (i = 0; i < conn->count_modes; i++) {
 			const drmModeModeInfo *m = &conn->modes[i];
-			if (m->hdisplay == 1280 && m->vdisplay == 720 &&
+			if ((m->flags & DRM_MODE_FLAG_INTERLACE) == 0 &&
+			    m->hdisplay == 1920 && m->vdisplay == 1080 &&
 			    m->vrefresh >= 59 && m->vrefresh <= 61) {
 				g_mode = *m;
 				found = true;
@@ -2269,8 +2278,21 @@ static bool kms_find(void)
 		if (!found) {
 			for (i = 0; i < conn->count_modes; i++) {
 				const drmModeModeInfo *m = &conn->modes[i];
+				if ((m->flags & DRM_MODE_FLAG_INTERLACE) == 0 &&
+				    m->hdisplay == 1280 && m->vdisplay == 720 &&
+				    m->vrefresh >= 59 && m->vrefresh <= 61) {
+					g_mode = *m;
+					found = true;
+					break;
+				}
+			}
+		}
+		if (!found) {
+			for (i = 0; i < conn->count_modes; i++) {
+				const drmModeModeInfo *m = &conn->modes[i];
 				int area = (int)m->hdisplay * (int)m->vdisplay;
-				if (m->hdisplay <= 1920 && m->vdisplay <= 1080 &&
+				if ((m->flags & DRM_MODE_FLAG_INTERLACE) == 0 &&
+				    m->hdisplay <= 1920 && m->vdisplay <= 1080 &&
 				    m->vrefresh >= 59 && m->vrefresh <= 61 && area > best_area) {
 					g_mode = *m;
 					best_area = area;
@@ -2292,13 +2314,32 @@ static bool kms_find(void)
 		if (enc->crtc_id) {
 			g_crtc_id = enc->crtc_id;
 		} else {
-			for (i = 0; i < res->count_crtcs; i++)
-				if (enc->possible_crtcs & (1u << i)) { g_crtc_id = res->crtcs[i]; break; }
+			uint32_t fallback = 0;
+			for (i = 0; i < res->count_crtcs; i++) {
+				if (!(enc->possible_crtcs & (1u << i))) continue;
+				if (!fallback) fallback = res->crtcs[i];
+#if defined(RK_HDMI) && RK_HDMI
+				if (g_hdmi_on && g_blank_crtc_id && res->crtcs[i] == g_blank_crtc_id)
+					continue;
+#endif
+				g_crtc_id = res->crtcs[i];
+				break;
+			}
+			if (!g_crtc_id) g_crtc_id = fallback;
 		}
 	}
 	for (i = 0; i < res->count_crtcs; i++)
 		if (res->crtcs[i] == g_crtc_id) g_crtc_pipe = i;
 
+#if defined(RK_HDMI) && RK_HDMI
+	port_logf(DIATOM_LOG_INFO, RK_PORT ": display %s conn=%u crtc=%u %ux%u@%uHz",
+	          g_hdmi_on ? "HDMI" : "panel", g_connector_id, g_crtc_id,
+	          g_mode.hdisplay, g_mode.vdisplay, g_mode.vrefresh);
+#else
+	port_logf(DIATOM_LOG_INFO, RK_PORT ": display panel conn=%u crtc=%u %ux%u@%uHz",
+	          g_connector_id, g_crtc_id,
+	          g_mode.hdisplay, g_mode.vdisplay, g_mode.vrefresh);
+#endif
 	drmModeFreeEncoder(enc);
 	drmModeFreeConnector(conn);
 	drmModeFreeResources(res);

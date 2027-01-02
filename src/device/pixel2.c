@@ -497,6 +497,10 @@ static SDL_Rect panel_dest(void)
 	int dw = panel_turn ? panel_h : panel_w;
 	int dh = panel_turn ? panel_w : panel_h;
 
+	if (dw * ZYPEROS_SCREEN_H > dh * ZYPEROS_SCREEN_W)
+		dw = dh * ZYPEROS_SCREEN_W / ZYPEROS_SCREEN_H;
+	else if (dw * ZYPEROS_SCREEN_H < dh * ZYPEROS_SCREEN_W)
+		dh = dw * ZYPEROS_SCREEN_H / ZYPEROS_SCREEN_W;
 	return (SDL_Rect){ (panel_w - dw) / 2, (panel_h - dh) / 2, dw, dh };
 }
 
@@ -864,10 +868,21 @@ bool plat_video_init(void)
 		for (int i = 0; i < nmodes; i++) {
 			SDL_DisplayMode m;
 			if (SDL_GetDisplayMode(disp_idx, i, &m) != 0) continue;
-			if (m.w == 1280 && m.h == 720 && m.refresh_rate >= 59 && m.refresh_rate <= 61) {
+			if (m.w == 1920 && m.h == 1080 && m.refresh_rate >= 59 && m.refresh_rate <= 61) {
 				chosen = m;
 				found = true;
 				break;
+			}
+		}
+		if (!found) {
+			for (int i = 0; i < nmodes; i++) {
+				SDL_DisplayMode m;
+				if (SDL_GetDisplayMode(disp_idx, i, &m) != 0) continue;
+				if (m.w == 1280 && m.h == 720 && m.refresh_rate >= 59 && m.refresh_rate <= 61) {
+					chosen = m;
+					found = true;
+					break;
+				}
 			}
 		}
 		if (!found) {
