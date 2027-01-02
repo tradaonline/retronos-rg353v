@@ -38,6 +38,8 @@ PLAT_DEFAULT bool plat_save_screen_hidden(const char *path) { (void)path; return
 PLAT_DEFAULT SDL_Texture *plat_shown(void) { return NULL; }
 /* No pictures of the panel to load */
 PLAT_DEFAULT SDL_Texture *plat_load_screen(const char *path) { (void)path; return NULL; }
+/* Always use the profile's panel dimensions */
+PLAT_DEFAULT bool plat_display_surface(int *w, int *h) { (void)w; (void)h; return false; }
 
 /* ---- the buttons ---- */
 

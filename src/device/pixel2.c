@@ -504,6 +504,14 @@ static SDL_Rect panel_dest(void)
 	return (SDL_Rect){ (panel_w - dw) / 2, (panel_h - dh) / 2, dw, dh };
 }
 
+bool plat_display_surface(int *w, int *h)
+{
+	if (panel_w <= 0 || panel_h <= 0) return false;
+	*w = panel_turn ? panel_h : panel_w;
+	*h = panel_turn ? panel_w : panel_h;
+	return true;
+}
+
 static void show_under(void)
 {
 	SDL_Rect dest = panel_dest();
