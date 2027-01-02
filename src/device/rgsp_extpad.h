@@ -291,6 +291,7 @@ typedef struct {
 static inline bool rgsp_extpad_builtin_name(const char *name)
 {
 	return !strcmp(name, "ANBERNIC-keys") ||
+	       !strcmp(name, "rg353v_Gamepad") ||
 	       !strcmp(name, "axp2202-pek") ||
 	       !strcmp(name, "dierct-keys-polled") ||
 	       !strcmp(name, "retrogame_joypad") ||

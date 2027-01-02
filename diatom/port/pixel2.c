@@ -2417,15 +2417,17 @@ bool diatom_port_init(diatom_port_caps *out)
 
 	g_drm_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
 	if (g_drm_fd < 0) { perror("open /dev/dri/card0"); return false; }
-	/* Opening the device while nobody holds master makes us master, and a
-	 * resident Diatom must not hold the display while the launcher draws.
-	 * Taken back at the first present. */
-	drmDropMaster(g_drm_fd);
-
+	/* Probe connected outputs and EDID modes BEFORE dropping master: on
+	 * Linux 7.1, non-master GETCONNECTOR with count_modes==0 skips
+	 * fill_modes(), leaving HDMI invisible until another master probes it.
+	 * Drop master right after so the launcher keeps the display until the
+	 * first present. */
 	if (!kms_find()) {
+		drmDropMaster(g_drm_fd);
 		diatom_port_log(DIATOM_LOG_ERROR, RK_PORT ": no connected panel");
 		return false;
 	}
+	drmDropMaster(g_drm_fd);
 	g_panel_w = g_mode.hdisplay;
 	g_panel_h = g_mode.vdisplay;
 	/* Portrait panel, landscape surface. */
