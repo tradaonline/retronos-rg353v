@@ -69,7 +69,7 @@ struct color_lut { uint16_t red, green, blue, reserved; };
 /* The kernel's blobs: 47 the older splash's table (red and green as in^1.5),
  * the rest made by panelgamma_apply; `held` while a program has it */
 #define NBLOBS 16
-static struct { uint32_t id; int live, held; struct color_lut lut[256]; } blobs[NBLOBS];
+static struct { uint32_t id, len; int live, held; struct color_lut lut[1024]; } blobs[NBLOBS];
 static int nblobs, creates, destroys;
 static uint32_t next_id;
 
@@ -150,7 +150,7 @@ static int fake_ioctl(int fd, unsigned long request, void *arg)
 
 		if (!c) { errno = ENOENT; return -1; }
 		ci->mode_valid = c->values[0] != 0;   /* lit as ACTIVE says */
-		ci->gamma_size = 256;
+		ci->gamma_size = c->nprops > 4 ? (uint32_t)c->values[4] : 256;
 		return 0;
 	}
 	case LINUX_GETPROPBLOB: {
@@ -158,16 +158,22 @@ static int fake_ioctl(int fd, unsigned long request, void *arg)
 		int b = blob_of(g->blob_id);
 
 		if (b < 0) { errno = ENOENT; return -1; }
-		if (g->length >= sizeof blobs[b].lut && g->data)
-			memcpy((void *)(uintptr_t)g->data, blobs[b].lut, sizeof blobs[b].lut);
-		g->length = sizeof blobs[b].lut;
+		if (g->length >= blobs[b].len && g->data)
+			memcpy((void *)(uintptr_t)g->data, blobs[b].lut, blobs[b].len);
+		g->length = blobs[b].len;
 		return 0;
 	}
 	case LINUX_CREATEBLOB: {
 		struct create_blob *cb = arg;
+		uint32_t len256 = (uint32_t)(256 * sizeof(struct color_lut));
+		uint32_t len1024 = (uint32_t)(1024 * sizeof(struct color_lut));
 
-		if (cb->length != sizeof blobs[0].lut || nblobs == NBLOBS) { errno = EINVAL; return -1; }
+		if ((cb->length != len256 && cb->length != len1024) || nblobs == NBLOBS) {
+			errno = EINVAL;
+			return -1;
+		}
 		blobs[nblobs].id = next_id++;
+		blobs[nblobs].len = cb->length;
 		blobs[nblobs].live = blobs[nblobs].held = 1;
 		memcpy(blobs[nblobs].lut, (const void *)(uintptr_t)cb->data, cb->length);
 		cb->blob_id = blobs[nblobs].id;
@@ -231,6 +237,7 @@ static void pixel2(int table, int has_lut)
 	if (table && has_lut) crtcs[0].values[5] = 47;
 	memset(blobs, 0, sizeof blobs);
 	blobs[0].id = 47;
+	blobs[0].len = (uint32_t)(256 * sizeof(struct color_lut));
 	blobs[0].live = 1;
 	for (int i = 0; i < 256; i++) {
 		uint16_t rg = (uint16_t)(65535.0 * pow(i / 255.0, 1.5) + 0.5);
@@ -336,9 +343,49 @@ int main(void)
 	CHECK(n == 1 && crtcs[0].values[5] == 100, "9 over an older splash's table: replaced");
 
 	pixel2(0, 1);
-	crtcs[0].values[4] = 1024;
+	crtcs[0].values[4] = 512;
 	n = panelgamma_apply(3, 9);
 	CHECK(n == -1 && sets == 0 && creates == 0, "a table of another size than the VOP's: refused, nothing set");
+
+	/* RK3566/RK3568 VOP2: 1024-entry 10-bit GAMMA_LUT */
+	{
+		const panelgamma_color night8 = { 0, 0, 0, 0, 8, 0 };
+		int b, mono = 1, eq = 1;
+
+		pixel2(0, 1);
+		crtcs[0].values[4] = 1024;
+		crtcs[1].values[4] = 1024;
+		n = panelgamma_apply_color(3, 122, &night8);
+		b = blob_of(100);
+		CHECK(n == 1 && b >= 0 && blobs[b].len == 1024 * sizeof(struct color_lut) &&
+		      crtcs[0].values[5] == 100 && crtcs[1].values[5] == 0 && destroys == creates,
+		      "1024-entry VOP2 Night Mode 8: one blob of 1024 entries on the lit CRTC, hold let go");
+		if (b >= 0) {
+			for (int i = 1; i < 1024; i++)
+				mono &= blobs[b].lut[i].red >= blobs[b].lut[i - 1].red &&
+				        blobs[b].lut[i].green >= blobs[b].lut[i - 1].green &&
+				        blobs[b].lut[i].blue >= blobs[b].lut[i - 1].blue;
+			CHECK(blobs[b].lut[0].red == 0 && blobs[b].lut[0].green == 0 &&
+			      blobs[b].lut[0].blue == 0 && blobs[b].lut[1023].red == 65535 &&
+			      blobs[b].lut[1023].red > blobs[b].lut[1023].green &&
+			      blobs[b].lut[1023].green > blobs[b].lut[1023].blue && mono,
+			      "  ...black 0, full-range red 65535 > green > blue, rising across all 1024 entries");
+		}
+		n = panelgamma_apply_color(3, 122, &night8);
+		CHECK(n == 0 && creates == 1, "  ...asked again: unchanged, nothing loaded");
+		n = panelgamma_apply_color(3, 13, NULL);
+		b = blob_of(101);
+		if (b >= 0)
+			for (int i = 0; i < 1024; i++)
+				eq &= blobs[b].lut[i].red == blobs[b].lut[i].green &&
+				      blobs[b].lut[i].green == blobs[b].lut[i].blue;
+		CHECK(n == 1 && b >= 0 && blobs[b].len == 1024 * sizeof(struct color_lut) &&
+		      blobs[b].lut[0].red == 0 && blobs[b].lut[1023].red > 0 &&
+		      blobs[b].lut[1023].red < 65535 && eq,
+		      "  ...sub-floor dimming (13): 1024-entry dimmed neutral table");
+		n = panelgamma_apply_color(3, 122, NULL);
+		CHECK(n == 1 && crtcs[0].values[5] == 0, "  ...back to Standard above floor: emptied");
+	}
 
 	pixel2(0, 1);
 	master = 0;
