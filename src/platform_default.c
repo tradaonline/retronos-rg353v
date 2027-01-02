@@ -109,6 +109,11 @@ PLAT_DEFAULT void plat_side_lights_say(const char *line) { (void)line; }
 /* Its boot has no theme screen */
 PLAT_DEFAULT int plat_boot_theme(const char *text) { (void)text; return 0; }
 
+/* ---- external/Bluetooth gamepad (platform.h) ---- */
+
+PLAT_DEFAULT bool plat_extpad_connected(void) { return false; }
+PLAT_DEFAULT void plat_extpad_config(int port, int layout) { (void)port; (void)layout; }
+
 /* ---- the USB cable (usbpeer.h, usbport.h) ---- */
 
 /* Files move over Wi-Fi: no network over the cable */
